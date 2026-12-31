@@ -72,3 +72,26 @@ CreatorOS is an orchestration and production-management platform, not a propriet
 
 ## Character performance (Runway Act-Two)
 Set CREATOROS_RUNWAY_API_KEY on the server. POST /projects/{project_id}/shots/{shot_id}/character-performance accepts a character image or video plus a 3–30 second actor reference video, aspect ratio, expression intensity (1–5), optional seed, and explicit paid-generation approval. Poll GET /projects/{project_id}/shots/{shot_id}/character-performance/{task_id}; Runway tasks are asynchronous and should not be polled more often than every five seconds. The output is returned by the provider task response. This integration does not yet archive the generated output or automatically pass it into lip-sync and film assembly.
+
+## Android / Termux quick setup
+
+The basic CreatorOS dashboard and API can run locally in Termux on Android. This is a local web app, not an Android APK. The phone and browser must stay available while the local server is running.
+
+1. Install Termux from the official F-Droid client: https://f-droid.org/packages/com.termux/
+2. Open Termux and run the following one-line bootstrap command:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/kgfk81898-netizen/CreatorOS/main/install-termux.sh)"
+```
+
+3. When installation finishes, start the server:
+
+```bash
+cd "$HOME/CreatorOS" && bash start-termux.sh
+```
+
+4. Open Chrome at http://127.0.0.1:8000
+
+The Termux installer uses `requirements-termux.txt` and installs Rust plus native build tools because some Python dependencies (notably Pydantic Core and Greenlet) may need to compile for Android/Bionic rather than use desktop Linux wheels. Compilation can take several minutes. Keep Termux open and prevent the phone from sleeping during installation.
+
+The Android setup is for the local dashboard, project database, and mock workflow only. Temporal durability requires a separate Temporal server. Actual video/audio generation requires provider credentials and may incur provider charges. Do not put provider API keys in the public repository.
