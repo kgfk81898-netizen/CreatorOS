@@ -42,6 +42,9 @@ Set `CREATOROS_LUMA_API_KEY` on the server. Approve a shot with POST /projects/{
 ## Durable media archive and QC
 After a Luma job completes, POST /projects/{project_id}/shots/{shot_id}/archive-luma to refresh its one-hour output URL, download the MP4 to `CREATOROS_MEDIA_STORAGE_DIR`, calculate SHA-256, enforce a maximum byte size, and run ffprobe to confirm a video stream exists. Install FFmpeg (including ffprobe) on the server. The archive endpoint accepts HTTPS S3 output hosts only and does not follow redirects. This is local disk storage, not cloud backup; configure backups before production use.
 
+## Automatic picture assembly
+POST /projects/{project_id}/assemble-picture-cut requires every shot to have archived local media. It validates the local files with ffprobe, normalizes each clip to 1920x1080/24fps H.264, and creates a silent review-cut.mp4 using FFmpeg's concat filter. This is intentionally a picture-only first assembly pass: it does not mix dialogue/music/effects, render transitions, add subtitles, or judge visual continuity. Install FFmpeg and ffprobe on the worker host. Configure CREATOROS_FFMPEG_BINARY, CREATOROS_FFPROBE_BINARY and CREATOROS_ASSEMBLY_TIMEOUT_SECONDS as needed.
+
 ## Editorial export
 GET /projects/{project_id}/timeline.otio exports an OTIO JSON picture cut list. Shots without media are exported as missing references so the planned edit can be reviewed before generation. Transition intentions are retained in CreatorOS metadata; NLE-specific transition rendering is not automatically created.
 

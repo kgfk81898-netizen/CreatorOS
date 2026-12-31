@@ -69,3 +69,80 @@ async def probe_video(path: Path) -> dict:
     if not any(s.get("codec_type") == "video" for s in streams):
         raise MediaIngestError("Downloaded file contains no video stream")
     return {"format": data.get("format", {}), "streams": streams}
+
+
+def local_media_path(asset_url: str, storage_root: Path) -> Path:
+    """Resolve only file:// assets contained inside the configured media root."""
+    from urllib.parse import unquote
+    parsed = urlparse(asset_url)
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        raise MediaIngestError("Assembly accepts archived local file:// assets only")
+    candidate = Path(unquote(parsed.path)).resolve()
+    root = storage_root.resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        raise MediaIngestError("Archived media path is missing or outside media storage")
+    return candidate
+
+def build_assembly_command(
+    input_paths: list[Path],
+    output_path: Path,
+    ffmpeg_binary: str = "ffmpeg",
+    width: int = 1920,
+    height: int = 1080,
+    frame_rate: int = 24,
+) -> list[str]:
+    if not input_paths or len(input_paths) > 200:
+        raise MediaIngestError("Assembly requires between 1 and 200 video clips")
+    if width < 320 or height < 240 or frame_rate not in (24, 25, 30, 48, 50, 60):
+        raise MediaIngestError("Unsupported assembly output profile")
+    command = [ffmpeg_binary, "-hide_banner", "-y"]
+    for path in input_paths:
+        command.extend(["-i", str(path)])
+    filters = []
+    labels = []
+    for index in range(len(input_paths)):
+        label = f"v{index}"
+        filters.append(
+            f"[{index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
+            f"fps={frame_rate},setsar=1,format=yuv420p[{label}]"
+        )
+        labels.append(f"[{label}]")
+    filters.append("".join(labels) + f"concat=n={len(input_paths)}:v=1:a=0[outv]")
+    command.extend([
+        "-filter_complex", ";".join(filters), "-map", "[outv]", "-an",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output_path)
+    ])
+    return command
+
+async def assemble_picture_cut(
+    input_paths: list[Path],
+    output_path: Path,
+    ffmpeg_binary: str = "ffmpeg",
+    timeout_seconds: int = 7200,
+) -> dict:
+    """Normalize and concatenate picture clips into one H.264 MP4; audio is intentionally omitted."""
+    if not input_paths or len(input_paths) > 200:
+        raise MediaIngestError("Assembly requires between 1 and 200 video clips")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_path.with_name(output_path.stem + ".rendering.mp4")
+    temporary.unlink(missing_ok=True)
+    command = build_assembly_command(input_paths, temporary, ffmpeg_binary)
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        _, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+        if process.returncode != 0:
+            raise MediaIngestError("FFmpeg assembly failed: " + stderr.decode("utf-8", "replace")[-1500:])
+        if not temporary.is_file() or temporary.stat().st_size < 1024:
+            raise MediaIngestError("FFmpeg did not produce a valid output file")
+        os.replace(temporary, output_path)
+        return {"path": str(output_path), "size_bytes": output_path.stat().st_size,
+                "clip_count": len(input_paths), "sha256": hashlib.sha256(output_path.read_bytes()).hexdigest()}
+    except asyncio.TimeoutError as exc:
+        raise MediaIngestError("FFmpeg assembly exceeded its time limit") from exc
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise

@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     luma_api_key: str = ""
     media_storage_dir: str = "./data/media"
     media_max_bytes: int = 2000000000
+    ffmpeg_binary: str = "ffmpeg"
+    ffprobe_binary: str = "ffprobe"
+    assembly_timeout_seconds: int = 7200
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
     temporal_task_queue: str = "creatoros-production"

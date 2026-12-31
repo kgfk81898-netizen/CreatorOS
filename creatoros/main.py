@@ -759,3 +759,58 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Luma archive failed: " + str(exc)[:200])
+
+
+@app.post("/projects/{project_id}/assemble-picture-cut")
+async def assemble_project_picture_cut(project_id: str):
+    """Build a normalized, silent H.264 review cut from all archived project shots."""
+    from pathlib import Path
+    from creatoros.media_pipeline import (
+        assemble_picture_cut, local_media_path, probe_video, MediaIngestError
+    )
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        scenes = list((await session.scalars(
+            select(Scene).where(Scene.project_id == project_id).order_by(Scene.number)
+        )).all())
+        if not scenes:
+            raise HTTPException(409, "Project has no scenes")
+        shots = []
+        for scene in scenes:
+            scene_shots = list((await session.scalars(
+                select(Shot).where(Shot.scene_id == scene.id).order_by(Shot.number)
+            )).all())
+            shots.extend(scene_shots)
+        if not shots:
+            raise HTTPException(409, "Project has no shots")
+        if any(not shot.asset_url for shot in shots):
+            missing = [shot.id for shot in shots if not shot.asset_url]
+            raise HTTPException(409, detail={"message": "Every shot must have archived media before assembly",
+                                             "missing_shot_ids": missing[:50], "missing_count": len(missing)})
+        root = Path(settings.media_storage_dir).resolve()
+        try:
+            input_paths = [local_media_path(shot.asset_url, root) for shot in shots]
+            for path in input_paths:
+                await probe_video(path)
+            output_dir = (root / project_id).resolve()
+            if not output_dir.is_relative_to(root):
+                raise MediaIngestError("Invalid project media directory")
+            output_path = output_dir / "review-cut.mp4"
+            result = await assemble_picture_cut(
+                input_paths, output_path, settings.ffmpeg_binary,
+                settings.assembly_timeout_seconds
+            )
+            probe = await probe_video(output_path)
+            return {"project_id": project_id, "status": "review_cut_created",
+                    "clip_count": len(input_paths), "output_path": str(output_path),
+                    "size_bytes": result["size_bytes"], "sha256": result["sha256"],
+                    "probe": probe,
+                    "limitations": ["Picture-only cut: audio is not mixed.",
+                                    "Shot transitions are not rendered; clips are hard-cut.",
+                                    "No visual continuity or editorial quality scoring is performed."]}
+        except MediaIngestError as exc:
+            raise HTTPException(422, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Picture assembly failed: " + str(exc)[:300])
