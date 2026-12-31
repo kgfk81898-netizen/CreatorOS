@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     sync_api_key: str = ""
     runway_api_key: str = ""
     elevenlabs_model_id: str = "eleven_multilingual_v2"
+    # Local agent inference: no provider API key or paid cloud account required.
+    # Leave the URL empty to use the explicitly-labelled deterministic mock mode.
+    ollama_base_url: str = ""
+    ollama_model: str = "qwen2.5:14b-instruct"
+    ollama_timeout_seconds: int = 1800
+    ollama_num_ctx: int = 16384
     media_storage_dir: str = "./data/media"
     media_max_bytes: int = 2000000000
     ffmpeg_binary: str = "ffmpeg"
