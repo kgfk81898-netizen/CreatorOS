@@ -984,7 +984,7 @@ async def submit_shot_lipsync(project_id: str, shot_id: str, payload: LipSyncReq
         try:
             result = await SyncLabsProvider().create(
                 payload.video_url, payload.audio_url, payload.model,
-                payload.idempotency_key or f"creatoros-{project_id}-{shot_id}-{payload.model}")
+                payload.idempotency_key or f"creatoros-{uuid4()}")
             return {"project_id": project_id, "shot_id": shot_id,
                     "provider": "sync-labs", **result}
         except LipSyncProviderError as exc:
