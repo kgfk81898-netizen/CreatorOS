@@ -11,6 +11,7 @@ from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Locat
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
 from creatoros.config import settings
+from creatoros.integrations import list_integrations, get_integration
 
 runner = WorkflowRunner()
 
@@ -45,6 +46,22 @@ def task_json(t: ProductionTask):
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "creatoros-api"}
+
+@app.get("/integrations")
+async def integrations(category: str | None = None):
+    """Discover supported game, film, AI and asset integrations."""
+    return {
+        "count": len(list_integrations(category)),
+        "integrations": list_integrations(category),
+        "note": "Catalog/configuration status only; configured credentials do not prove end-to-end connectivity.",
+    }
+
+@app.get("/integrations/{integration_id}")
+async def integration_detail(integration_id: str):
+    item = get_integration(integration_id)
+    if not item:
+        raise HTTPException(404, "Integration not found")
+    return item
 
 @app.get("/agents")
 async def agents():
