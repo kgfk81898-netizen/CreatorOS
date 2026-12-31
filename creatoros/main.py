@@ -1006,3 +1006,58 @@ async def get_shot_lipsync(project_id: str, shot_id: str, generation_id: str):
                 "provider": "sync-labs", **await SyncLabsProvider().get(generation_id)}
     except LipSyncProviderError as exc:
         raise HTTPException(502, str(exc))
+
+
+class CharacterPerformanceRequest(BaseModel):
+    character_type: str = Field(default="image", pattern="^(image|video)$")
+    character_uri: str = Field(min_length=13, max_length=5242880)
+    reference_video_uri: str = Field(min_length=13, max_length=5242880)
+    ratio: str = Field(default="1280:720", pattern="^(1280:720|720:1280|1104:832|832:1104|960:960)$")
+    expression_intensity: int = Field(default=3, ge=1, le=5)
+    seed: int | None = Field(default=None, ge=0, le=4294967295)
+    approve_paid_generation: bool = False
+
+@app.post("/projects/{project_id}/shots/{shot_id}/character-performance")
+async def submit_character_performance(project_id: str, shot_id: str, payload: CharacterPerformanceRequest):
+    """Apply a reference actor performance to an approved character image/video via Runway Act-Two."""
+    if not payload.approve_paid_generation:
+        raise HTTPException(409, "Set approve_paid_generation=true to authorize paid character-performance generation.")
+    from creatoros.runway_provider import RunwayProvider, RunwayProviderError
+    _validate_provider_media_url(payload.character_uri)
+    _validate_provider_media_url(payload.reference_video_uri)
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = await session.get(Shot, shot_id)
+        scene = await session.get(Scene, shot.scene_id) if shot else None
+        if not shot or not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.generation_approved:
+            raise HTTPException(409, "Approve this shot before paid character-performance generation")
+    try:
+        result = await RunwayProvider().create_character_performance(
+            character_type=payload.character_type, character_uri=payload.character_uri,
+            reference_video_uri=payload.reference_video_uri, ratio=payload.ratio,
+            expression_intensity=payload.expression_intensity, seed=payload.seed)
+        return {"project_id": project_id, "shot_id": shot_id, "provider": "runway",
+                "model": "act_two", **result}
+    except RunwayProviderError as exc:
+        raise HTTPException(502, str(exc))
+
+@app.get("/projects/{project_id}/shots/{shot_id}/character-performance/{task_id}")
+async def get_character_performance(project_id: str, shot_id: str, task_id: str):
+    from creatoros.runway_provider import RunwayProvider, RunwayProviderError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = await session.get(Shot, shot_id)
+        scene = await session.get(Scene, shot.scene_id) if shot else None
+        if not shot or not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+    try:
+        return {"project_id": project_id, "shot_id": shot_id, "provider": "runway",
+                **await RunwayProvider().get_task(task_id)}
+    except RunwayProviderError as exc:
+        raise HTTPException(502, str(exc))

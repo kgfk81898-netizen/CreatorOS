@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     luma_api_key: str = ""
     elevenlabs_api_key: str = ""
     sync_api_key: str = ""
+    runway_api_key: str = ""
     elevenlabs_model_id: str = "eleven_multilingual_v2"
     media_storage_dir: str = "./data/media"
     media_max_bytes: int = 2000000000

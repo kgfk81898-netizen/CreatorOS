@@ -68,3 +68,7 @@ Start a project workflow with POST /projects/{project_id}/start-durable. Approve
 
 ## Important
 CreatorOS is an orchestration and production-management platform, not a proprietary video foundation model. It cannot currently promise Disney-level output. Quality depends on provider models, approved visual references, animation/control workflows, shot-by-shot iteration, editing, sound and human creative direction.
+
+
+## Character performance (Runway Act-Two)
+Set CREATOROS_RUNWAY_API_KEY on the server. POST /projects/{project_id}/shots/{shot_id}/character-performance accepts a character image or video plus a 3–30 second actor reference video, aspect ratio, expression intensity (1–5), optional seed, and explicit paid-generation approval. Poll GET /projects/{project_id}/shots/{shot_id}/character-performance/{task_id}; Runway tasks are asynchronous and should not be polled more often than every five seconds. The output is returned by the provider task response. This integration does not yet archive the generated output or automatically pass it into lip-sync and film assembly.
