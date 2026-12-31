@@ -10,6 +10,7 @@ from creatoros.models import Project, ProductionTask
 from creatoros.models_media import Scene, Shot
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
+from creatoros.config import settings
 
 runner = WorkflowRunner()
 
@@ -182,3 +183,42 @@ async def project_progress(project_id: str):
         states = ["blocked", "ready", "running", "review", "completed", "failed"]
         return {"project_id": project_id, "task_counts": {state: sum(t.status == state for t in tasks) for state in states},
                 "scene_count": len(scenes), "shot_count": len(shots), "shot_seconds_planned": sum(s.duration_seconds for s in shots)}
+
+@app.post("/projects/{project_id}/start-durable")
+async def start_durable_workflow(project_id: str):
+    try:
+        from temporalio.client import Client
+        from creatoros.temporal_workflows import FeatureFilmWorkflow
+        async with SessionLocal() as session:
+            if not await session.get(Project, project_id):
+                raise HTTPException(404, "Project not found")
+        client = await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
+        handle = await client.start_workflow(
+            FeatureFilmWorkflow.run, project_id,
+            id="creatoros-film-" + project_id,
+            task_queue=settings.temporal_task_queue,
+        )
+        return {"workflow_id": handle.id, "run_id": handle.result_run_id, "status": "started"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Temporal is unavailable or workflow already exists: " + str(exc)[:180])
+
+@app.post("/projects/{project_id}/durable-approve/{task_id}")
+async def durable_approve(project_id: str, task_id: str):
+    try:
+        from temporalio.client import Client
+        async with SessionLocal() as session:
+            task = await session.get(ProductionTask, task_id)
+            if not task or task.project_id != project_id:
+                raise HTTPException(404, "Task not found")
+            if task.status != "review":
+                raise HTTPException(409, "Task is not awaiting review")
+        client = await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
+        handle = client.get_workflow_handle("creatoros-film-" + project_id)
+        await handle.signal("approve_stage", task_id)
+        return {"accepted": True, "task_id": task_id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Could not signal durable workflow: " + str(exc)[:180])
