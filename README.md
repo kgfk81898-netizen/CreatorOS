@@ -264,3 +264,33 @@ start an editor on the user's device, implement OAuth for every third-party
 service, or automatically connect Meshy/Tripo REST APIs. Those are separate
 bridges/adapters still to be implemented and tested. A remote service requiring
 OAuth or custom authentication is not yet supported by this first gateway.
+
+
+## Meshy API v2 — text to 3D
+
+Set `CREATOROS_MESHY_API_KEY` on the backend only. The authenticated
+`POST /integrations/meshy/text-to-3d` route submits one task to Meshy's v2
+`/openapi/v2/text-to-3d` endpoint. It requires `approved: true` for that
+specific paid request. Check progress and results with
+`GET /integrations/meshy/tasks/{task_id}`, which reads the unified v2 Tasks
+endpoint. A timeout after submission is an unknown outcome; check the provider
+task list/account before attempting another submission.
+
+Example request body:
+
+```json
+{
+  "prompt": "A weathered medieval stone watchtower, game-ready, isolated asset",
+  "approved": true,
+  "ai_model": "meshy-7.5",
+  "should_texture": true,
+  "texture_model": "meshy-7",
+  "target_formats": ["glb"]
+}
+```
+
+Meshy model output URLs expire. This first adapter returns the provider task and
+its output URLs; it does not yet download the GLB, store it in CreatorOS asset
+storage, record license/provenance metadata, or attach it to a project/shot.
+Those are the next asset-pipeline tasks. Confirm the current model and credit
+cost in your Meshy account before approval.
