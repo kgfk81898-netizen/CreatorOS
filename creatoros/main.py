@@ -814,3 +814,67 @@ async def assemble_project_picture_cut(project_id: str):
             raise HTTPException(422, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Picture assembly failed: " + str(exc)[:300])
+
+
+class AudioTrackInput(BaseModel):
+    file: str = Field(min_length=1, max_length=500)
+    offset_ms: int = Field(default=0, ge=0, le=86400000)
+    gain: float = Field(default=1.0, ge=0, le=4)
+    role: str = Field(default="dialogue", pattern="^(dialogue|music|effects|ambience|voiceover)$")
+
+class SubtitleCueInput(BaseModel):
+    start_ms: int = Field(ge=0, le=86400000)
+    end_ms: int = Field(gt=0, le=86400000)
+    text: str = Field(min_length=1, max_length=1000)
+
+class FinishFilmRequest(BaseModel):
+    audio_tracks: list[AudioTrackInput] = Field(min_length=1, max_length=32)
+    subtitles: list[SubtitleCueInput] = Field(default_factory=list, max_length=5000)
+
+@app.post("/projects/{project_id}/finish-film")
+async def finish_project_film(project_id: str, payload: FinishFilmRequest):
+    """Mix supplied audio assets with the picture cut and optionally embed timed subtitles."""
+    from pathlib import Path
+    from creatoros.media_pipeline import finish_video_with_audio, write_srt, probe_video, MediaIngestError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        root = Path(settings.media_storage_dir).resolve()
+        project_dir = (root / project_id).resolve()
+        if not project_dir.is_relative_to(root):
+            raise HTTPException(400, "Invalid project media directory")
+        picture = project_dir / "review-cut.mp4"
+        if not picture.is_file():
+            raise HTTPException(409, "Create the picture review cut first")
+        try:
+            audio_paths = []
+            for track in payload.audio_tracks:
+                candidate = (project_dir / track.file).resolve()
+                if not candidate.is_relative_to(project_dir) or not candidate.is_file():
+                    raise MediaIngestError("Audio file is missing or outside this project's media directory")
+                audio_paths.append(candidate)
+            subtitles_path = None
+            if payload.subtitles:
+                subtitles_path = write_srt([cue.model_dump() for cue in payload.subtitles],
+                                           project_dir / "subtitles.srt")
+            output = project_dir / "final-review.mp4"
+            result = await finish_video_with_audio(
+                picture, audio_paths,
+                [track.offset_ms for track in payload.audio_tracks],
+                [track.gain for track in payload.audio_tracks],
+                output, subtitles_path, settings.ffmpeg_binary,
+                settings.assembly_timeout_seconds)
+            probe = await probe_video(output)
+            return {"project_id": project_id, "status": "final_review_created",
+                    "output_path": str(output), "size_bytes": result["size_bytes"],
+                    "sha256": result["sha256"], "audio_track_count": result["audio_track_count"],
+                    "audio_roles": [track.role for track in payload.audio_tracks],
+                    "subtitles_embedded": result["subtitles_embedded"], "probe": probe,
+                    "limitations": ["Audio assets must already exist in the project media directory.",
+                                    "Voice generation and transcription are not performed here.",
+                                    "Subtitle timings are supplied by the caller, not auto-aligned."]}
+        except MediaIngestError as exc:
+            raise HTTPException(422, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Final film finishing failed: " + str(exc)[:300])

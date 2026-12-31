@@ -45,6 +45,9 @@ After a Luma job completes, POST /projects/{project_id}/shots/{shot_id}/archive-
 ## Automatic picture assembly
 POST /projects/{project_id}/assemble-picture-cut requires every shot to have archived local media. It validates the local files with ffprobe, normalizes each clip to 1920x1080/24fps H.264, and creates a silent review-cut.mp4 using FFmpeg's concat filter. This is intentionally a picture-only first assembly pass: it does not mix dialogue/music/effects, render transitions, add subtitles, or judge visual continuity. Install FFmpeg and ffprobe on the worker host. Configure CREATOROS_FFMPEG_BINARY, CREATOROS_FFPROBE_BINARY and CREATOROS_ASSEMBLY_TIMEOUT_SECONDS as needed.
 
+## Audio finishing and subtitles
+POST /projects/{project_id}/finish-film accepts 1-32 existing audio files inside the project's media directory, per-track start offsets and gains, plus optional caller-timed subtitle cues. It mixes audio with FFmpeg amix, applies EBU R128 loudnorm targeting -16 LUFS / -1.5 dBTP, and embeds subtitles as MP4 mov_text. It does not synthesize voices, transcribe dialogue or auto-align captions. Supply licensed audio and review the mix before release.
+
 ## Editorial export
 GET /projects/{project_id}/timeline.otio exports an OTIO JSON picture cut list. Shots without media are exported as missing references so the planned edit can be reviewed before generation. Transition intentions are retained in CreatorOS metadata; NLE-specific transition rendering is not automatically created.
 
