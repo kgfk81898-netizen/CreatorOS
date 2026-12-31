@@ -73,6 +73,36 @@ def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
         raise HTTPException(401, "A valid X-CreatorOS-Key header is required")
 
 
+class MeshyTextTo3DRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    approved: bool = False
+    ai_model: str = "meshy-7.5"
+    should_texture: bool = True
+    texture_model: str | None = "meshy-7"
+    target_formats: list[str] = Field(default_factory=lambda: ["glb"], max_length=4)
+
+
+@app.post("/integrations/meshy/text-to-3d", status_code=202)
+async def meshy_text_to_3d(payload: MeshyTextTo3DRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.meshy_provider import MeshyError, create_text_to_3d_task
+    try:
+        return await create_text_to_3d_task(**payload.model_dump())
+    except MeshyError as exc:
+        status = 502 if "timed out" in str(exc).lower() or "network error" in str(exc).lower() else 400
+        raise HTTPException(status, str(exc))
+
+
+@app.get("/integrations/meshy/tasks/{task_id}")
+async def meshy_task_status(task_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.meshy_provider import MeshyError, get_meshy_task
+    try:
+        return await get_meshy_task(task_id)
+    except MeshyError as exc:
+        raise HTTPException(502, str(exc))
+
+
 class MCPToolCall(BaseModel):
     server_id: str = Field(min_length=1, max_length=80)
     tool_name: str = Field(min_length=1, max_length=160)
