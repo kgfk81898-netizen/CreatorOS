@@ -95,3 +95,46 @@ cd "$HOME/CreatorOS" && bash start-termux.sh
 The Termux installer uses `requirements-termux.txt` and installs Rust plus native build tools because some Python dependencies (notably Pydantic Core and Greenlet) may need to compile for Android/Bionic rather than use desktop Linux wheels. Compilation can take several minutes. Keep Termux open and prevent the phone from sleeping during installation.
 
 The Android setup is for the local dashboard, project database, and mock workflow only. Temporal durability requires a separate Temporal server. Actual video/audio generation requires provider credentials and may incur provider charges. Do not put provider API keys in the public repository.
+
+## Local multi-agent runtime (no paid LLM API key)
+
+CreatorOS can run its 15 specialist production roles through a locally hosted
+[Ollama](https://ollama.com/) model. This is separate from video/audio generation:
+the local model drafts research notes, screenplay material, visual bibles,
+shot plans, schedules, sound plans, continuity checks and delivery documents.
+It does not render video or synthesize audio.
+
+1. Install Ollama on a computer or server with enough memory/compute for the
+   selected model, then pull a model suitable for structured long-form writing
+   (for example `qwen2.5:14b-instruct`).
+2. Make the Ollama HTTP service reachable **only from the CreatorOS backend
+   worker**. Do not expose an unauthenticated Ollama port to the public internet.
+3. Set these server-side environment variables:
+
+```env
+CREATOROS_OLLAMA_BASE_URL=http://127.0.0.1:11434
+CREATOROS_OLLAMA_MODEL=qwen2.5:14b-instruct
+CREATOROS_OLLAMA_TIMEOUT_SECONDS=1800
+CREATOROS_OLLAMA_NUM_CTX=16384
+```
+
+Use the actual private network address if Ollama runs on another machine.
+No Ollama API key is required. The model must be downloaded separately; model
+weights are not bundled with this repository.
+
+When `CREATOROS_OLLAMA_BASE_URL` is empty, CreatorOS intentionally uses
+`MockProvider`. Its output is labelled `provider: mock` and `status: simulated`;
+it is test scaffolding, not an AI agent. When Ollama is configured, output is
+labelled `provider: ollama-local` and remains in `REVIEW` until a human approves it.
+
+Each stage receives the most recent eight upstream stage artifacts as shared
+project context. The 16-stage dependency graph, review gates and optional
+Temporal workflow remain in control. Temporal is required for durable,
+multi-hour orchestration across worker restarts; a reachable Temporal server and
+a running `python -m creatoros.temporal_worker` process are separate deployment
+requirements. Without Temporal, the synchronous task endpoints are manual
+single-stage execution, not an always-on background agent.
+
+The local LLM and the media providers are different layers. fal, Luma, Runway,
+ElevenLabs and Sync Labs adapters still require their own server-side credentials
+and may incur usage charges. Paid media generation must retain shot-level approval.
