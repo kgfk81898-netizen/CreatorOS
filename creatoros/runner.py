@@ -4,9 +4,19 @@ from creatoros.models import ProductionTask, TaskStatus
 from creatoros.providers import MockProvider
 from creatoros.workflow import refresh_ready_tasks
 
+
+def build_agent_provider():
+    """Choose local Ollama when configured; otherwise retain explicit mock mode."""
+    from creatoros.config import settings
+    if settings.ollama_base_url.strip():
+        from creatoros.ollama_provider import OllamaAgentProvider
+        return OllamaAgentProvider()
+    return MockProvider()
+
+
 class WorkflowRunner:
     def __init__(self, provider=None):
-        self.provider = provider or MockProvider()
+        self.provider = provider if provider is not None else build_agent_provider()
 
     async def run_one(self, session, task: ProductionTask) -> ProductionTask:
         if task.status not in (TaskStatus.READY.value, TaskStatus.RUNNING.value):
@@ -19,14 +29,52 @@ class WorkflowRunner:
         task.checkpoint = {"phase": "started", "attempt": task.attempts}
         await session.flush()
         try:
+            # Pass prior production artifacts to the next specialist. This is the
+            # shared project memory that was missing from the original runner.
+            prior_tasks = list((await session.scalars(
+                select(ProductionTask)
+                .where(
+                    ProductionTask.project_id == task.project_id,
+                    ProductionTask.id != task.id,
+                    ProductionTask.output_data.is_not(None),
+                )
+                .order_by(ProductionTask.updated_at)
+            )).all())
+            upstream = []
+            for item in prior_tasks[-8:]:
+                if item.output_data:
+                    upstream.append({
+                        "stage": item.key,
+                        "agent": item.agent_role,
+                        "status": item.status,
+                        "output": item.output_data,
+                    })
+            project_context = task.input_data or {}
+            prompt = (
+                f"Agent role: {role.title} ({role.key}).\n"
+                f"Responsibility: {role.responsibility}.\n"
+                f"Production stage: {task.key}.\n"
+                f"Task: {task.title}.\n"
+                f"Project input and brief: {project_context}.\n"
+                f"Previous stage artifacts (shared project memory): {upstream}.\n"
+                "Create a useful, internally consistent production artifact for this stage. "
+                "Be concrete and production-ready. Distinguish facts from assumptions. "
+                "Do not claim media has been generated; provide plans, scripts, prompts, "
+                "specifications or review findings as appropriate."
+            )
             result = await self.provider.generate(
                 task_type=task.key,
-                prompt=f"Role: {role.title}. Responsibility: {role.responsibility}. Task: {task.title}",
-                options=task.input_data or {},
+                prompt=prompt,
+                options={**project_context, "upstream_artifacts": upstream},
             )
             task.output_data = result
-            task.checkpoint = {"phase": "provider_completed"}
-            # Mock output is not creative approval. Keep it in REVIEW until accepted.
+            provider_name = result.get("provider", "unknown") if isinstance(result, dict) else "unknown"
+            task.checkpoint = {
+                "phase": "provider_completed",
+                "provider": provider_name,
+                "upstream_stages_used": [x["stage"] for x in upstream],
+            }
+            # Generated work is always a draft. Human approval unlocks the next stage.
             task.status = TaskStatus.REVIEW.value
         except Exception as exc:
             task.status = TaskStatus.FAILED.value
