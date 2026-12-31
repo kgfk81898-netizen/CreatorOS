@@ -103,6 +103,42 @@ async def meshy_task_status(task_id: str, x_creatoros_key: str | None = Header(d
         raise HTTPException(502, str(exc))
 
 
+class ComfyUIWorkflowRequest(BaseModel):
+    workflow: dict = Field(min_length=1)
+    approved: bool = False
+
+
+@app.post("/integrations/comfyui/workflows", status_code=202)
+async def comfyui_submit_workflow(payload: ComfyUIWorkflowRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfyui_provider import ComfyUIError, submit_workflow
+    try:
+        return await submit_workflow(payload.workflow, approved=payload.approved)
+    except ComfyUIError as exc:
+        status = 502 if "timed out" in str(exc).lower() or "connection failed" in str(exc).lower() else 400
+        raise HTTPException(status, str(exc))
+
+
+@app.get("/integrations/comfyui/queue")
+async def comfyui_queue(x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfyui_provider import ComfyUIError, get_queue
+    try:
+        return await get_queue()
+    except ComfyUIError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfyui/history/{prompt_id}")
+async def comfyui_history(prompt_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfyui_provider import ComfyUIError, get_workflow_history
+    try:
+        return await get_workflow_history(prompt_id)
+    except ComfyUIError as exc:
+        raise HTTPException(502, str(exc))
+
+
 class MCPToolCall(BaseModel):
     server_id: str = Field(min_length=1, max_length=80)
     tool_name: str = Field(min_length=1, max_length=160)
