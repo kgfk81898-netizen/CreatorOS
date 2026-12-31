@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from creatoros.models import Base
 
@@ -28,6 +28,8 @@ class Shot(Base):
     camera: Mapped[str] = mapped_column(String(240), default="")
     visual_prompt: Mapped[str] = mapped_column(Text, default="")
     continuity_notes: Mapped[str] = mapped_column(Text, default="")
+    character_ids: Mapped[list] = mapped_column(JSON, default=list)
+    reference_asset_ids: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(32), default="planned")
     asset_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider_job_id: Mapped[str | None] = mapped_column(String(240), nullable=True)
@@ -38,3 +40,29 @@ class Shot(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     scene: Mapped[Scene] = relationship(back_populates="shots")
+
+
+class Character(Base):
+    __tablename__ = "characters"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    canonical_appearance: Mapped[str] = mapped_column(Text, default="")
+    wardrobe_rules: Mapped[str] = mapped_column(Text, default="")
+    voice_profile: Mapped[str] = mapped_column(Text, default="")
+    negative_constraints: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class ReferenceAsset(Base):
+    __tablename__ = "reference_assets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    character_id: Mapped[str | None] = mapped_column(ForeignKey("characters.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(40), default="character_image")
+    label: Mapped[str] = mapped_column(String(240))
+    uri: Mapped[str] = mapped_column(Text)
+    view_angle: Mapped[str] = mapped_column(String(80), default="unspecified")
+    approved: Mapped[bool] = mapped_column(default=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

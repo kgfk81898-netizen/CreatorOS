@@ -1,22 +1,13 @@
-# Feature film cost model
+# Revised video generation cost notes — 2026-12-31
 
-Use this model before submitting paid generation jobs.
+Runway's current API pricing page publishes model-specific credit rates. The platform currently lists examples ranging from low-cost models around $0.05 per output second to high-end multi-reference models from about $0.32 per second. Rates vary by model, resolution, draft mode and reference-video inputs. Check the live pricing calculator before each production.
 
-Let:
-- R = final runtime in seconds
-- S = average generated shot duration in seconds
-- N = R / S (number of final shots)
-- P = provider price per generated second
-- A = average number of attempts per accepted shot
-- Q = additional generation seconds per shot for previews/variants
+Illustrative 90-minute output-only arithmetic (5,400 final seconds):
+- $0.05/sec => $270
+- $0.15/sec => $810
+- $0.32/sec => $1,728
+- $0.40/sec => $2,160
 
-Approximate video generation spend:
-`N * (S * A + Q) * P`
+These figures are not a full production budget. They exclude alternate takes, failed/unsuitable creative outputs, image references, voice, music, compositing, upscaling, storage, transcoding, licensing and human review. For planning, estimate per shot, assign an attempt allowance, and enforce a hard project budget before dispatching paid jobs.
 
-For a 90-minute film: R=5,400 seconds. With 5-second final shots, N=1,080.
-- At $0.05/sec and one take per shot: $270.
-- At $0.15/sec and one take per shot: $810.
-- At $0.40/sec and one take per shot: $2,160.
-At two takes per accepted shot, those subtotals roughly double before other costs.
-
-This is not a quote. Prices, output limits, audio, resolution and provider billing differ by model. Always query the provider's current pricing and estimate the actual planned shots before generation. A production budget must include retries, image generation, voice, music, storage, transcoding, compute and human review.
+fal bills per model-defined output unit and provides an estimate/pricing reference. Never hard-code one universal per-second rate for all models.
