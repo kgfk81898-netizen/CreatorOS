@@ -28,5 +28,5 @@ python -m pip install -r requirements-termux.txt
 mkdir -p data/media
 
 printf '\nInstallation complete. Start CreatorOS with:\n'
-printf '  cd "$HOME/CreatorOS" && ./start-termux.sh\n'
+printf '  cd "$HOME/CreatorOS" && bash start-termux.sh\n'
 printf '\nThen open Chrome at http://127.0.0.1:8000\n'
