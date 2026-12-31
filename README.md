@@ -30,6 +30,7 @@ Open http://127.0.0.1:8000 and API docs at /docs.
 - GET /projects/{project_id}/references
 - POST /projects/{project_id}/scenes/{scene_id}/shots
 - GET /projects/{project_id}/continuity-report
+- GET /projects/{project_id}/storyboard
 - POST /projects/{project_id}/shots/{shot_id}/approve-generation
 - POST /projects/{project_id}/shots/{shot_id}/generate (requires approval)
 

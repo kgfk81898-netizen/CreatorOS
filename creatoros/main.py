@@ -128,6 +128,24 @@ class ShotCreate(BaseModel):
     description: str = Field(min_length=1)
     duration_seconds: int = Field(default=6, ge=1, le=60)
     camera: str = ""
+    shot_type: str = Field(default="master", max_length=40)
+    framing: str = ""
+    camera_angle: str = ""
+    camera_movement: str = ""
+    lens_mm: float | None = Field(default=None, gt=0, le=1000)
+    aspect_ratio: str = "16:9"
+    frame_rate: int = Field(default=24, ge=1, le=120)
+    subject_blocking: str = ""
+    action_beats: list[dict] = Field(default_factory=list)
+    dialogue: str = ""
+    sound_design: str = ""
+    lighting_notes: str = ""
+    start_frame_uri: str | None = None
+    end_frame_uri: str | None = None
+    keyframe_uris: list[str] = Field(default_factory=list)
+    transition_in: str = "cut"
+    transition_out: str = "cut"
+    edit_notes: str = ""
     visual_prompt: str = ""
     continuity_notes: str = ""
     character_ids: list[str] = Field(default_factory=list)
@@ -253,7 +271,14 @@ async def list_shots(project_id: str):
             return []
         shots = (await session.scalars(select(Shot).where(Shot.scene_id.in_([s.id for s in scenes])).order_by(Shot.scene_id, Shot.number))).all()
         return [{"id": s.id, "scene_id": s.scene_id, "number": s.number, "description": s.description,
-                 "duration_seconds": s.duration_seconds, "camera": s.camera, "status": s.status,
+                 "duration_seconds": s.duration_seconds, "camera": s.camera, "shot_type": s.shot_type,
+                 "framing": s.framing, "camera_angle": s.camera_angle, "camera_movement": s.camera_movement,
+                 "lens_mm": s.lens_mm, "aspect_ratio": s.aspect_ratio, "frame_rate": s.frame_rate,
+                 "subject_blocking": s.subject_blocking, "action_beats": s.action_beats,
+                 "dialogue": s.dialogue, "sound_design": s.sound_design, "lighting_notes": s.lighting_notes,
+                 "start_frame_uri": s.start_frame_uri, "end_frame_uri": s.end_frame_uri,
+                 "keyframe_uris": s.keyframe_uris, "transition_in": s.transition_in,
+                 "transition_out": s.transition_out, "edit_notes": s.edit_notes, "status": s.status,
                  "continuity_notes": s.continuity_notes, "character_ids": s.character_ids,
                  "reference_asset_ids": s.reference_asset_ids, "location_id": s.location_id,
                  "prop_ids": s.prop_ids, "asset_url": s.asset_url} for s in shots]
@@ -351,6 +376,20 @@ async def generate_shot(project_id: str, shot_id: str):
             ("Camera: " + shot.camera) if shot.camera else "",
             ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
             ("Scene: " + scene.title + ". " + scene.synopsis) if scene.synopsis else "",
+            "Shot type: " + shot.shot_type,
+            ("Framing: " + shot.framing) if shot.framing else "",
+            ("Camera angle: " + shot.camera_angle) if shot.camera_angle else "",
+            ("Camera movement: " + shot.camera_movement) if shot.camera_movement else "",
+            ("Lens: " + str(shot.lens_mm) + "mm") if shot.lens_mm else "",
+            ("Aspect ratio: " + shot.aspect_ratio + "; frame rate: " + str(shot.frame_rate)) if shot.aspect_ratio else "",
+            ("Blocking: " + shot.subject_blocking) if shot.subject_blocking else "",
+            ("Action beats: " + str(shot.action_beats)) if shot.action_beats else "",
+            ("Dialogue: " + shot.dialogue) if shot.dialogue else "",
+            ("Sound design: " + shot.sound_design) if shot.sound_design else "",
+            ("Lighting: " + shot.lighting_notes) if shot.lighting_notes else "",
+            ("Start frame reference: " + shot.start_frame_uri) if shot.start_frame_uri else "",
+            ("End frame reference: " + shot.end_frame_uri) if shot.end_frame_uri else "",
+            ("Keyframe references: " + ", ".join(shot.keyframe_uris)) if shot.keyframe_uris else "",
             character_context, reference_context, world_context, prop_context,
         ] if part)
         try:
@@ -476,3 +515,58 @@ async def wake_durable_workflow(project_id: str):
         raise
     except Exception as exc:
         raise HTTPException(503, "Could not wake workflow: " + str(exc)[:180])
+
+
+@app.get("/projects/{project_id}/storyboard")
+async def storyboard_report(project_id: str):
+    """Return an ordered, production-facing storyboard and shot-list validation."""
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        scenes = list((await session.scalars(
+            select(Scene).where(Scene.project_id == project_id).order_by(Scene.number)
+        )).all())
+        result, issues = [], []
+        total_seconds = 0
+        for scene in scenes:
+            shots = list((await session.scalars(
+                select(Shot).where(Shot.scene_id == scene.id).order_by(Shot.number)
+            )).all())
+            scene_seconds = sum(s.duration_seconds for s in shots)
+            total_seconds += scene_seconds
+            if not shots:
+                issues.append({"scene_id": scene.id, "type": "scene_has_no_shots", "severity": "error"})
+            if scene.target_seconds and abs(scene_seconds - scene.target_seconds) > max(10, scene.target_seconds * 0.2):
+                issues.append({"scene_id": scene.id, "type": "scene_duration_outside_tolerance",
+                               "planned_seconds": scene_seconds, "target_seconds": scene.target_seconds, "severity": "warning"})
+            for shot in shots:
+                if not shot.framing:
+                    issues.append({"shot_id": shot.id, "type": "missing_framing", "severity": "warning"})
+                if not shot.camera_movement:
+                    issues.append({"shot_id": shot.id, "type": "missing_camera_movement", "severity": "warning"})
+                if not shot.subject_blocking:
+                    issues.append({"shot_id": shot.id, "type": "missing_subject_blocking", "severity": "warning"})
+                if shot.duration_seconds > 10 and not shot.action_beats:
+                    issues.append({"shot_id": shot.id, "type": "long_shot_without_action_beats", "severity": "warning"})
+            result.append({
+                "scene_id": scene.id, "number": scene.number, "title": scene.title,
+                "synopsis": scene.synopsis, "target_seconds": scene.target_seconds,
+                "planned_seconds": scene_seconds,
+                "shots": [{
+                    "id": s.id, "number": s.number, "description": s.description,
+                    "duration_seconds": s.duration_seconds, "shot_type": s.shot_type,
+                    "framing": s.framing, "camera_angle": s.camera_angle,
+                    "camera_movement": s.camera_movement, "lens_mm": s.lens_mm,
+                    "subject_blocking": s.subject_blocking, "action_beats": s.action_beats,
+                    "dialogue": s.dialogue, "sound_design": s.sound_design,
+                    "lighting_notes": s.lighting_notes, "start_frame_uri": s.start_frame_uri,
+                    "end_frame_uri": s.end_frame_uri, "keyframe_uris": s.keyframe_uris,
+                    "transition_in": s.transition_in, "transition_out": s.transition_out,
+                    "edit_notes": s.edit_notes, "status": s.status, "asset_url": s.asset_url
+                } for s in shots]
+            })
+        return {"project_id": project_id, "title": project.title, "scene_count": len(scenes),
+                "shot_count": sum(len(s["shots"]) for s in result), "planned_seconds": total_seconds,
+                "planned_minutes": round(total_seconds / 60, 2), "scenes": result,
+                "issues": issues, "ready_for_storyboard_review": not any(x["severity"] == "error" for x in issues)}
