@@ -878,3 +878,70 @@ async def finish_project_film(project_id: str, payload: FinishFilmRequest):
             raise HTTPException(422, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Final film finishing failed: " + str(exc)[:300])
+
+
+class DialogueLineInput(BaseModel):
+    character_id: str = Field(min_length=1, max_length=36)
+    voice_id: str = Field(min_length=5, max_length=80)
+    text: str = Field(min_length=1, max_length=5000)
+    seed: int | None = Field(default=None, ge=0, le=4294967295)
+    language_code: str | None = Field(default=None, min_length=2, max_length=2)
+
+class GenerateDialogueRequest(BaseModel):
+    approve_paid_generation: bool = False
+    lines: list[DialogueLineInput] = Field(min_length=1, max_length=40)
+
+@app.post("/projects/{project_id}/generate-dialogue")
+async def generate_project_dialogue(project_id: str, payload: GenerateDialogueRequest):
+    """Generate per-character voice clips and character-level timing for a dialogue batch."""
+    if not payload.approve_paid_generation:
+        raise HTTPException(409, "Set approve_paid_generation=true to authorize paid speech generation.")
+    from pathlib import Path
+    import json
+    from creatoros.audio_provider import ElevenLabsProvider, SpeechProviderError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        characters = {}
+        for character_id in {line.character_id for line in payload.lines}:
+            character = await session.get(Character, character_id)
+            if not character or character.project_id != project_id:
+                raise HTTPException(422, f"Character {character_id} does not belong to this project")
+            characters[character_id] = character
+        root = Path(settings.media_storage_dir).resolve()
+        project_dir = (root / project_id).resolve()
+        if not project_dir.is_relative_to(root):
+            raise HTTPException(400, "Invalid project media directory")
+        dialogue_dir = project_dir / "dialogue"
+        provider = ElevenLabsProvider()
+        outputs, cursor_ms = [], 0
+        try:
+            for index, line in enumerate(payload.lines):
+                previous = payload.lines[index - 1].text if index else None
+                following = payload.lines[index + 1].text if index + 1 < len(payload.lines) else None
+                filename = f"line-{index + 1:03d}-{line.character_id}.mp3"
+                result = await provider.synthesize_with_timestamps(
+                    line.text, line.voice_id, dialogue_dir / filename,
+                    model_id=settings.elevenlabs_model_id, seed=line.seed,
+                    previous_text=previous, next_text=following,
+                    language_code=line.language_code)
+                result.update({"character_id": line.character_id,
+                    "character_name": characters[line.character_id].name,
+                    "voice_id": line.voice_id, "text": line.text, "sequence": index + 1,
+                    "start_offset_ms": cursor_ms})
+                result["end_offset_ms"] = cursor_ms + int(result["duration_seconds"] * 1000)
+                cursor_ms = result["end_offset_ms"]
+                outputs.append(result)
+            manifest = {"project_id": project_id, "provider": "elevenlabs",
+                "model_id": settings.elevenlabs_model_id, "lines": outputs,
+                "total_dialogue_duration_ms": cursor_ms}
+            manifest_path = dialogue_dir / "dialogue-manifest.json"
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            return {"status": "dialogue_generated", "line_count": len(outputs),
+                "total_dialogue_duration_ms": cursor_ms, "manifest_path": str(manifest_path),
+                "lines": [{k: v for k, v in item.items() if k != "alignment"} for item in outputs]}
+        except SpeechProviderError as exc:
+            raise HTTPException(502, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Dialogue generation failed: " + str(exc)[:300])
