@@ -130,6 +130,80 @@ class ShotCreate(BaseModel):
     camera: str = ""
     visual_prompt: str = ""
     continuity_notes: str = ""
+    character_ids: list[str] = Field(default_factory=list)
+    reference_asset_ids: list[str] = Field(default_factory=list)
+    location_id: str | None = None
+    prop_ids: list[str] = Field(default_factory=list)
+
+class CharacterCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    canonical_appearance: str = ""
+    wardrobe_rules: str = ""
+    voice_profile: str = ""
+    negative_constraints: str = ""
+
+class ReferenceAssetCreate(BaseModel):
+    character_id: str | None = None
+    kind: str = "character_image"
+    label: str = Field(min_length=1, max_length=240)
+    uri: str = Field(min_length=8)
+    view_angle: str = "unspecified"
+    approved: bool = False
+    metadata_json: dict = Field(default_factory=dict)
+
+class LocationCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    visual_description: str = ""
+    lighting_rules: str = ""
+    geography_rules: str = ""
+
+class PropCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    continuity_rules: str = ""
+
+@app.post("/projects/{project_id}/characters", status_code=201)
+async def create_character(project_id: str, payload: CharacterCreate):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id): raise HTTPException(404, "Project not found")
+        row = Character(id=str(uuid4()), project_id=project_id, **payload.model_dump())
+        session.add(row); await session.commit()
+        return {"id": row.id, **payload.model_dump()}
+
+@app.get("/projects/{project_id}/characters")
+async def list_characters(project_id: str):
+    async with SessionLocal() as session:
+        rows = (await session.scalars(select(Character).where(Character.project_id == project_id).order_by(Character.name))).all()
+        return [{"id": x.id, "name": x.name, "description": x.description, "canonical_appearance": x.canonical_appearance,
+                 "wardrobe_rules": x.wardrobe_rules, "voice_profile": x.voice_profile, "negative_constraints": x.negative_constraints} for x in rows]
+
+@app.post("/projects/{project_id}/references", status_code=201)
+async def create_reference(project_id: str, payload: ReferenceAssetCreate):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id): raise HTTPException(404, "Project not found")
+        if payload.character_id:
+            character = await session.get(Character, payload.character_id)
+            if not character or character.project_id != project_id: raise HTTPException(404, "Character not found in project")
+        row = ReferenceAsset(id=str(uuid4()), project_id=project_id, **payload.model_dump())
+        session.add(row); await session.commit()
+        return {"id": row.id, **payload.model_dump()}
+
+@app.post("/projects/{project_id}/locations", status_code=201)
+async def create_location(project_id: str, payload: LocationCreate):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id): raise HTTPException(404, "Project not found")
+        row = Location(id=str(uuid4()), project_id=project_id, **payload.model_dump())
+        session.add(row); await session.commit()
+        return {"id": row.id, **payload.model_dump()}
+
+@app.post("/projects/{project_id}/props", status_code=201)
+async def create_prop(project_id: str, payload: PropCreate):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id): raise HTTPException(404, "Project not found")
+        row = Prop(id=str(uuid4()), project_id=project_id, **payload.model_dump())
+        session.add(row); await session.commit()
+        return {"id": row.id, **payload.model_dump()}
 
 @app.post("/projects/{project_id}/scenes", status_code=201)
 async def create_scene(project_id: str, payload: SceneCreate):
@@ -154,6 +228,18 @@ async def create_shot(project_id: str, scene_id: str, payload: ShotCreate):
         scene = await session.get(Scene, scene_id)
         if not scene or scene.project_id != project_id:
             raise HTTPException(404, "Scene not found")
+        if payload.location_id:
+            location = await session.get(Location, payload.location_id)
+            if not location or location.project_id != project_id: raise HTTPException(422, "Location does not belong to this project")
+        for cid in payload.character_ids:
+            row = await session.get(Character, cid)
+            if not row or row.project_id != project_id: raise HTTPException(422, "Character does not belong to this project")
+        for aid in payload.reference_asset_ids:
+            row = await session.get(ReferenceAsset, aid)
+            if not row or row.project_id != project_id: raise HTTPException(422, "Reference does not belong to this project")
+        for pid in payload.prop_ids:
+            row = await session.get(Prop, pid)
+            if not row or row.project_id != project_id: raise HTTPException(422, "Prop does not belong to this project")
         shot = Shot(id=str(uuid4()), scene_id=scene_id, **payload.model_dump())
         session.add(shot)
         await session.commit()
@@ -168,7 +254,9 @@ async def list_shots(project_id: str):
         shots = (await session.scalars(select(Shot).where(Shot.scene_id.in_([s.id for s in scenes])).order_by(Shot.scene_id, Shot.number))).all()
         return [{"id": s.id, "scene_id": s.scene_id, "number": s.number, "description": s.description,
                  "duration_seconds": s.duration_seconds, "camera": s.camera, "status": s.status,
-                 "continuity_notes": s.continuity_notes, "asset_url": s.asset_url} for s in shots]
+                 "continuity_notes": s.continuity_notes, "character_ids": s.character_ids,
+                 "reference_asset_ids": s.reference_asset_ids, "location_id": s.location_id,
+                 "prop_ids": s.prop_ids, "asset_url": s.asset_url} for s in shots]
 
 @app.get("/projects/{project_id}/progress")
 async def project_progress(project_id: str):

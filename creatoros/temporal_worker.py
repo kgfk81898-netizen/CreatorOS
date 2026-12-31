@@ -4,7 +4,7 @@ from temporalio.worker import Worker
 from creatoros.config import settings
 from creatoros.db import init_db
 import creatoros.models_media  # register scene and shot tables
-from creatoros.temporal_activities import execute_next_task, approve_task, get_project_state
+from creatoros.temporal_activities import execute_next_task, approve_task
 from creatoros.temporal_workflows import FeatureFilmWorkflow
 
 async def main():
@@ -14,7 +14,7 @@ async def main():
         client,
         task_queue=settings.temporal_task_queue,
         workflows=[FeatureFilmWorkflow],
-        activities=[execute_next_task, approve_task, get_project_state],
+        activities=[execute_next_task, approve_task],
     )
     print("CreatorOS durable worker listening on", settings.temporal_task_queue)
     await worker.run()
