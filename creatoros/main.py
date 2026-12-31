@@ -945,3 +945,64 @@ async def generate_project_dialogue(project_id: str, payload: GenerateDialogueRe
             raise HTTPException(502, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Dialogue generation failed: " + str(exc)[:300])
+
+
+class LipSyncRequest(BaseModel):
+    video_url: str = Field(min_length=12, max_length=2048)
+    audio_url: str = Field(min_length=12, max_length=2048)
+    model: str = Field(default="sync-3", pattern="^(sync-3|lipsync-2|lipsync-2-pro|lipsync-1.9.0-beta|react-1)$")
+    approve_paid_generation: bool = False
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+def _validate_provider_media_url(value: str) -> str:
+    from urllib.parse import urlsplit
+    parsed = urlsplit(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise HTTPException(422, "Media inputs must be public HTTPS URLs without embedded credentials")
+    if parsed.port not in (None, 443):
+        raise HTTPException(422, "Media URL must use the standard HTTPS port")
+    return value
+
+@app.post("/projects/{project_id}/shots/{shot_id}/lipsync")
+async def submit_shot_lipsync(project_id: str, shot_id: str, payload: LipSyncRequest):
+    """Submit an explicitly approved shot and audio track to Sync Labs."""
+    if not payload.approve_paid_generation:
+        raise HTTPException(409, "Set approve_paid_generation=true to authorize paid lip-sync generation.")
+    from creatoros.sync_provider import SyncLabsProvider, LipSyncProviderError
+    _validate_provider_media_url(payload.video_url)
+    _validate_provider_media_url(payload.audio_url)
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = await session.get(Shot, shot_id)
+        scene = await session.get(Scene, shot.scene_id) if shot else None
+        if not shot or not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.generation_approved:
+            raise HTTPException(409, "Approve this shot before paid lip-sync generation")
+        try:
+            result = await SyncLabsProvider().create(
+                payload.video_url, payload.audio_url, payload.model,
+                payload.idempotency_key or f"creatoros-{project_id}-{shot_id}-{payload.model}")
+            return {"project_id": project_id, "shot_id": shot_id,
+                    "provider": "sync-labs", **result}
+        except LipSyncProviderError as exc:
+            raise HTTPException(502, str(exc))
+
+@app.get("/projects/{project_id}/shots/{shot_id}/lipsync/{generation_id}")
+async def get_shot_lipsync(project_id: str, shot_id: str, generation_id: str):
+    from creatoros.sync_provider import SyncLabsProvider, LipSyncProviderError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = await session.get(Shot, shot_id)
+        scene = await session.get(Scene, shot.scene_id) if shot else None
+        if not shot or not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+    try:
+        return {"project_id": project_id, "shot_id": shot_id,
+                "provider": "sync-labs", **await SyncLabsProvider().get(generation_id)}
+    except LipSyncProviderError as exc:
+        raise HTTPException(502, str(exc))
