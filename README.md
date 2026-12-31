@@ -222,3 +222,45 @@ Official references:
 - OpenTimelineIO: https://opentimelineio.readthedocs.io/
 
 Security note: Unreal MCP is documented as experimental and local-only by default without authentication. Do not expose its editor endpoint publicly. Use a local bridge with explicit allowlists and approval for high-impact actions.
+
+
+## MCP editor and tool gateway
+
+CreatorOS includes a real MCP client gateway using the official Python SDK
+(`mcp>=2,<3`; Python 3.11+). It currently supports Streamable HTTP MCP servers.
+It does not silently discover arbitrary network services or launch arbitrary
+local commands.
+
+Configure servers on the backend only with `CREATOROS_MCP_SERVERS`, as a JSON
+array. Example for an Unreal Editor MCP endpoint running on the same machine as
+the CreatorOS backend:
+
+```env
+CREATOROS_API_KEY=replace-with-a-long-random-secret
+CREATOROS_MCP_SERVERS=[{"id":"unreal","name":"Unreal Editor","url":"http://127.0.0.1:8000/mcp","allowed_tools":["get_actors","spawn_actor"],"approval_required_tools":["spawn_actor"],"enabled":true}]
+```
+
+The tool names above are illustrative: configure the exact names returned by
+the editor's own MCP server. Use the endpoint and port shown in that editor's
+MCP settings; do not assume every Unreal installation uses the same port.
+
+Authenticated API routes (send `X-CreatorOS-Key`):
+- `GET /mcp/servers` — list configured servers without exposing URLs.
+- `GET /mcp/servers/{server_id}/tools` — discover allowlisted tools.
+- `POST /mcp/tools/call` — invoke one allowlisted tool with JSON arguments.
+  Set `approved: true` only after the user explicitly approves that specific
+  operation. Tools in `approval_required_tools` are blocked otherwise.
+
+Security constraints: remote servers must use HTTPS; plain HTTP is accepted only
+for loopback addresses. URL-embedded credentials are rejected. The CreatorOS API
+key must be changed from the insecure default before MCP routes work. Keep
+editor MCP servers on localhost/private networks: Epic documents Unreal MCP as
+experimental and unauthenticated by default. Do not expose an editor endpoint
+to the public internet.
+
+This gateway provides actual MCP discovery and invocation once a server is
+configured and reachable. It does not install Blender/Unity/Unreal plugins,
+start an editor on the user's device, implement OAuth for every third-party
+service, or automatically connect Meshy/Tripo REST APIs. Those are separate
+bridges/adapters still to be implemented and tested. A remote service requiring
+OAuth or custom authentication is not yet supported by this first gateway.
