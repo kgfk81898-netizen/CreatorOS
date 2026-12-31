@@ -133,14 +133,23 @@ async def assemble_picture_cut(
         process = await asyncio.create_subprocess_exec(
             *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
-        _, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+        try:
+            _, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.communicate()
+            raise
         if process.returncode != 0:
             raise MediaIngestError("FFmpeg assembly failed: " + stderr.decode("utf-8", "replace")[-1500:])
         if not temporary.is_file() or temporary.stat().st_size < 1024:
             raise MediaIngestError("FFmpeg did not produce a valid output file")
         os.replace(temporary, output_path)
+        digest = hashlib.sha256()
+        with output_path.open("rb") as rendered:
+            for chunk in iter(lambda: rendered.read(1024 * 1024), b""):
+                digest.update(chunk)
         return {"path": str(output_path), "size_bytes": output_path.stat().st_size,
-                "clip_count": len(input_paths), "sha256": hashlib.sha256(output_path.read_bytes()).hexdigest()}
+                "clip_count": len(input_paths), "sha256": digest.hexdigest()}
     except asyncio.TimeoutError as exc:
         raise MediaIngestError("FFmpeg assembly exceeded its time limit") from exc
     except Exception:
