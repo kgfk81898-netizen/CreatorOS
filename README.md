@@ -36,6 +36,33 @@ Open http://127.0.0.1:8000 and API docs at /docs.
 
 The continuity report checks metadata and reference assignment. It does not yet use computer vision to judge visual similarity. Paid generation requires a separate shot-level approval and a user-supplied cost estimate; project-wide budget enforcement is not implemented yet.
 
+## MiniMax H3 async provider adapter
+
+The repository includes a provider adapter for the official MiniMax H3 video
+generation V2 API. Set `CREATOROS_MINIMAX_API_KEY` on the backend only; never
+put this credential in Floot or browser code.
+
+The adapter supports validated text-to-video requests for H3, H3 Highspeed,
+H3 Lite, H3 Max, H3 Max Turbo, H3 MG and H3 NC, including model-specific
+resolution and duration limits. It submits to
+`POST https://api.minimax.io/v2/video_generation` and polls
+`GET /v2/query/video_generation/{task_id}`.
+
+Example preview configuration:
+- Model: `MiniMax-H3-Lite`
+- Resolution: `480P`
+- Duration: `5` seconds
+- Aspect ratio: `16:9`
+- Audio: disabled
+
+The documented H3 API requires a Pay-as-you-go MiniMax API account. Pricing
+varies by model and resolution; the adapter does not submit paid requests by
+itself. The adapter is not yet registered in the production shot-generation
+route, and webhook verification, durable task persistence, output download /
+archive, and end-to-end Floot integration remain follow-up work. Network
+timeouts during submission must be treated as an unknown outcome, not as
+permission to submit a duplicate paid job.
+
 ## Luma Ray 3.2 provider
 Set `CREATOROS_LUMA_API_KEY` on the server. Approve a shot with POST /projects/{project_id}/shots/{shot_id}/approve-generation, then submit with POST /projects/{project_id}/shots/{shot_id}/generate-luma and poll with GET /projects/{project_id}/shots/{shot_id}/generation-luma. This adapter supports 5s/10s Ray 3.2 requests and structured start/end or multi-keyframe references. Luma output URLs expire after about one hour; copy generated media to durable object storage before expiry.
 
@@ -138,3 +165,29 @@ single-stage execution, not an always-on background agent.
 The local LLM and the media providers are different layers. fal, Luma, Runway,
 ElevenLabs and Sync Labs adapters still require their own server-side credentials
 and may incur usage charges. Paid media generation must retain shot-level approval.
+
+
+## Multi-provider media failover (in progress)
+
+CreatorOS now includes a provider-neutral `MediaFailoverRouter` that can try
+multiple registered video providers in priority order. Provider adapters must
+implement the same async contract and declare capability support. The router
+records which providers were attempted, skips providers whose exact estimate
+exceeds the user's approved per-shot cap, and only falls back after a definite
+retryable rejection (for example, a confirmed quota-exhausted response).
+
+**Safety rule:** a timeout or lost response after submission is treated as an
+unknown outcome. The router stops instead of submitting the same shot to another
+vendor, because the original job may still be running and could be billed.
+Invalid prompts, safety rejections and other non-retryable errors also stop
+fallback. Every vendor still needs its own API credentials, quota and adapter;
+this router does not create free credits or automatically connect vendor
+accounts.
+
+Potential providers to register as adapters include Runway Dev (multi-lab API
+and model router), direct Luma API, direct Kling API, direct BytePlus ModelArk
+(Seedance), and fal. Existing Runway character-performance, Luma and fal code
+paths should be wrapped by adapters rather than duplicated. PixVerse and
+Google Flow are not treated as server-side API providers until their current
+API access and terms are verified. This commit adds the routing core and tests;
+it does **not** yet register these vendors or connect the Floot UI.

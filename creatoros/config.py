@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     fal_key: str = ""
     fal_video_endpoint: str = ""
     luma_api_key: str = ""
+    minimax_api_key: str = ""
     elevenlabs_api_key: str = ""
     sync_api_key: str = ""
     runway_api_key: str = ""
