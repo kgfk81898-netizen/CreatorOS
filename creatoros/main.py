@@ -914,9 +914,9 @@ async def generate_project_dialogue(project_id: str, payload: GenerateDialogueRe
         if not project_dir.is_relative_to(root):
             raise HTTPException(400, "Invalid project media directory")
         dialogue_dir = project_dir / "dialogue"
-        provider = ElevenLabsProvider()
         outputs, cursor_ms = [], 0
         try:
+            provider = ElevenLabsProvider()
             for index, line in enumerate(payload.lines):
                 previous = payload.lines[index - 1].text if index else None
                 following = payload.lines[index + 1].text if index + 1 < len(payload.lines) else None
