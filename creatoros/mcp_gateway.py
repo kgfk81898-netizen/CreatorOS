@@ -88,7 +88,7 @@ async def discover_mcp_tools(server_id: str) -> list[dict[str, Any]]:
 
     row = _get_server(server_id)
     async with asyncio.timeout(20):
-        async with Client(row["url"], read_timeout_seconds=20) as client:
+        async with Client(row["url"]) as client:
             result = await client.list_tools()
     tools = []
     for item in result.tools:
@@ -98,7 +98,7 @@ async def discover_mcp_tools(server_id: str) -> list[dict[str, Any]]:
             "name": item.name,
             "title": getattr(item, "title", None),
             "description": item.description,
-            "input_schema": item.input_schema,
+            "input_schema": getattr(item, "inputSchema", getattr(item, "input_schema", {})),
             "requires_approval": item.name in row["approval_required_tools"],
         })
     return tools
@@ -138,6 +138,6 @@ async def call_mcp_tool(
     from mcp import Client
 
     async with asyncio.timeout(120):
-        async with Client(row["url"], read_timeout_seconds=120) as client:
+        async with Client(row["url"]) as client:
             result = await client.call_tool(tool_name, arguments)
     return _json_safe_result(result)
