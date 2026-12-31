@@ -2,7 +2,8 @@ from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from uuid import uuid4
-from fastapi import FastAPI, HTTPException
+import secrets
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
@@ -64,6 +65,14 @@ async def integration_detail(integration_id: str):
         raise HTTPException(404, "Integration not found")
     return item
 
+def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
+    # MCP can control connected editors and paid tools; never expose these routes unauthenticated.
+    if not settings.api_key or settings.api_key == "change-me":
+        raise HTTPException(503, "Set a strong CREATOROS_API_KEY before enabling MCP routes")
+    if not x_creatoros_key or not secrets.compare_digest(x_creatoros_key, settings.api_key):
+        raise HTTPException(401, "A valid X-CreatorOS-Key header is required")
+
+
 class MCPToolCall(BaseModel):
     server_id: str = Field(min_length=1, max_length=80)
     tool_name: str = Field(min_length=1, max_length=160)
@@ -72,7 +81,8 @@ class MCPToolCall(BaseModel):
 
 
 @app.get("/mcp/servers")
-async def mcp_servers():
+async def mcp_servers(x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
     try:
         return {"servers": list_mcp_servers()}
     except MCPGatewayError as exc:
@@ -80,7 +90,8 @@ async def mcp_servers():
 
 
 @app.get("/mcp/servers/{server_id}/tools")
-async def mcp_server_tools(server_id: str):
+async def mcp_server_tools(server_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
     try:
         return {"server_id": server_id, "tools": await discover_mcp_tools(server_id)}
     except MCPGatewayError as exc:
@@ -90,7 +101,8 @@ async def mcp_server_tools(server_id: str):
 
 
 @app.post("/mcp/tools/call")
-async def mcp_tool_call(payload: MCPToolCall):
+async def mcp_tool_call(payload: MCPToolCall, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
     try:
         return await call_mcp_tool(
             payload.server_id, payload.tool_name, payload.arguments, approved=payload.approved
