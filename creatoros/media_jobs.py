@@ -26,7 +26,6 @@ class InvalidMediaJobTransition(ValueError):
     """Raised when a job attempts an illegal lifecycle transition."""
 
 
-_TERMINAL = {MediaJobState.FAILED, MediaJobState.ARCHIVED}
 _ALLOWED = {
     MediaJobState.CREATED: {
         MediaJobState.SUBMITTED,
@@ -44,10 +43,10 @@ _ALLOWED = {
         MediaJobState.FAILED,
         MediaJobState.OUTCOME_UNKNOWN,
     },
-    # Unknown means the request may have been accepted. Reconciliation may
-    # resolve it, but callers must not create a second paid submission.
+    # A reconciled unknown request may be found running, completed, or failed.
+    # It cannot transition to SUBMITTED with a new ID: that could represent a
+    # second paid request. Reconciliation must recover the original task ID.
     MediaJobState.OUTCOME_UNKNOWN: {
-        MediaJobState.SUBMITTED,
         MediaJobState.RUNNING,
         MediaJobState.SUCCEEDED,
         MediaJobState.FAILED,
@@ -104,6 +103,11 @@ class MediaJob:
             raise InvalidMediaJobTransition(
                 f"{state.value} requires a media_url"
             )
+
+        # Once an ambiguous submit is reconciled, only the original provider ID
+        # may be attached; replacing an already-known ID is always rejected.
+        if self.provider_task_id and task_id and self.provider_task_id != task_id:
+            raise InvalidMediaJobTransition("provider_task_id cannot be replaced")
 
         self.state = state
         self.provider_task_id = task_id
