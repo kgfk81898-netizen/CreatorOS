@@ -39,6 +39,9 @@ The continuity report checks metadata and reference assignment. It does not yet 
 ## Luma Ray 3.2 provider
 Set `CREATOROS_LUMA_API_KEY` on the server. Approve a shot with POST /projects/{project_id}/shots/{shot_id}/approve-generation, then submit with POST /projects/{project_id}/shots/{shot_id}/generate-luma and poll with GET /projects/{project_id}/shots/{shot_id}/generation-luma. This adapter supports 5s/10s Ray 3.2 requests and structured start/end or multi-keyframe references. Luma output URLs expire after about one hour; copy generated media to durable object storage before expiry.
 
+## Durable media archive and QC
+After a Luma job completes, POST /projects/{project_id}/shots/{shot_id}/archive-luma to refresh its one-hour output URL, download the MP4 to `CREATOROS_MEDIA_STORAGE_DIR`, calculate SHA-256, enforce a maximum byte size, and run ffprobe to confirm a video stream exists. Install FFmpeg (including ffprobe) on the server. The archive endpoint accepts HTTPS S3 output hosts only and does not follow redirects. This is local disk storage, not cloud backup; configure backups before production use.
+
 ## Editorial export
 GET /projects/{project_id}/timeline.otio exports an OTIO JSON picture cut list. Shots without media are exported as missing references so the planned edit can be reviewed before generation. Transition intentions are retained in CreatorOS metadata; NLE-specific transition rendering is not automatically created.
 

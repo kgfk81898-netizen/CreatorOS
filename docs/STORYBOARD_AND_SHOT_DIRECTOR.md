@@ -39,3 +39,10 @@ Temporal Activities can execute more than once. Paid provider submission must th
 
 ## Shot design quality gates
 A shot is not production-ready merely because it has a prompt. It should have a purpose in the scene, a composition/framing, camera angle and movement, subject blocking, timed action beats for longer shots, continuity references, and a defined transition/edit intent. The report currently flags missing coverage; it does not claim to judge cinematic quality automatically.
+
+
+## Durable media ingestion (implemented)
+- Archive endpoint re-polls Luma to obtain a fresh one-hour presigned output URL, then downloads the video immediately.
+- Downloads are restricted to HTTPS S3 hostnames, redirects are disabled, content type and maximum size are checked, and files are written atomically.
+- SHA-256 is calculated during streaming; ffprobe verifies a video stream and returns codec/dimension/frame-rate metadata.
+- Current archive target is local server disk. Cloud object storage replication, retention policies, retries/resume, and end-to-end render orchestration remain future work.

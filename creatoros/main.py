@@ -714,3 +714,48 @@ async def export_project_timeline_otio(project_id: str):
         return Response(content=__import__("json").dumps(timeline, ensure_ascii=False, indent=2),
                         media_type="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{project_id}.otio"'})
+
+
+@app.post("/projects/{project_id}/shots/{shot_id}/archive-luma")
+async def archive_luma_shot(project_id: str, shot_id: str):
+    """Refresh the Luma result URL, download it safely, probe it, and archive locally."""
+    from pathlib import Path
+    from creatoros.luma_provider import LumaRay32Provider, LumaNotConfigured
+    from creatoros.media_pipeline import download_luma_video, probe_video, MediaIngestError
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if shot.provider_name != "luma_ray_3_2" or not shot.provider_job_id:
+            raise HTTPException(409, "No Luma generation exists for this shot")
+        try:
+            data = await LumaRay32Provider().status(shot.provider_job_id)
+            if str(data.get("state", "")).lower() != "completed":
+                raise HTTPException(409, "Luma generation is not completed yet")
+            outputs = data.get("output") or []
+            url = next((item.get("url") for item in outputs if item.get("type") == "video" and item.get("url")), None)
+            if not url:
+                raise HTTPException(502, "Completed Luma generation has no video output")
+            root = Path(settings.media_storage_dir).resolve()
+            destination = root / project_id / (shot_id + ".mp4")
+            try:
+                info = await download_luma_video(url, destination, settings.media_max_bytes)
+                probe = await probe_video(destination)
+            except MediaIngestError as exc:
+                raise HTTPException(502, str(exc))
+            shot.asset_url = destination.as_uri()
+            shot.status = "review"
+            shot.provider_error = None
+            await session.commit()
+            return {"shot_id": shot.id, "status": shot.status, "asset_url": shot.asset_url,
+                    "archive": info, "probe": probe,
+                    "note": "Media archived on this server's local disk. Back up the media directory; this is not cloud replication."}
+        except HTTPException:
+            raise
+        except LumaNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Luma archive failed: " + str(exc)[:200])
