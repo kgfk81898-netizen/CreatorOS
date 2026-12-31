@@ -191,3 +191,34 @@ paths should be wrapped by adapters rather than duplicated. PixVerse and
 Google Flow are not treated as server-side API providers until their current
 API access and terms are verified. This commit adds the routing core and tests;
 it does **not** yet register these vendors or connect the Floot UI.
+
+
+## Unified game, film and AI integrations
+
+CreatorOS now exposes a unified integration catalog:
+- `GET /integrations` lists supported game engines, 3D tools, AI model providers, asset libraries and post-production tools.
+- `GET /integrations/{integration_id}` returns setup and capability metadata for one integration.
+- Optional `?category=game_engine`, `ai_3d_assets`, `ai_video`, `ai_audio`, `film_postproduction`, etc. filters the catalog.
+
+The catalog currently covers Unreal Engine, Unity, Blender, Godot, Meshy, Tripo, ComfyUI, Runway, Luma, MiniMax, fal.ai, ElevenLabs, Sync Labs, Ollama, OpenTimelineIO, FFmpeg, Sketchfab and Poly Haven.
+
+**Important:** this is an integration registry and discovery API, not a claim that every service is already connected. Some existing CreatorOS adapters are implemented; other entries require a local editor/worker bridge, OAuth, provider credentials, or a dedicated adapter and end-to-end tests. No API keys are stored in the repository. Configured environment variables indicate configuration only, not successful connectivity. Paid generation must continue to require explicit approval.
+
+Recommended connection architecture:
+1. Local MCP bridges for Unreal, Unity and Blender, restricted to localhost or a trusted private network.
+2. Remote API/MCP connections for Meshy, Tripo, Runway, Luma, fal and audio providers.
+3. A project-scoped asset pipeline that imports validated GLB/GLTF/FBX/OBJ files, records source/license metadata, and stores durable copies.
+4. One asynchronous job contract for submit, status, result, archive, checksum, and quality-control operations.
+5. Human approval and per-project cost ceilings before paid generation or destructive editor actions.
+
+Official references:
+- Unreal MCP: https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor
+- Unity AI and MCP Mode: https://unity.com/features/ai
+- Meshy API v2: https://docs.meshy.ai/en/api/v2
+- Tripo MCP: https://developers.tripo3d.com/en/mcp
+- Runway API: https://docs.dev.runwayml.com/
+- Blender Python API: https://docs.blender.org/api/current/
+- ComfyUI documentation: https://docs.comfy.org/
+- OpenTimelineIO: https://opentimelineio.readthedocs.io/
+
+Security note: Unreal MCP is documented as experimental and local-only by default without authentication. Do not expose its editor endpoint publicly. Use a local bridge with explicit allowlists and approval for high-impact actions.
