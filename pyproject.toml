@@ -1,0 +1,9 @@
+[project]
+name = "creatoros"
+version = "0.1.0"
+description = "Durable multi-agent AI film and content production orchestration"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
