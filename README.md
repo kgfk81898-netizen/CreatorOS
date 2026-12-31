@@ -294,3 +294,27 @@ its output URLs; it does not yet download the GLB, store it in CreatorOS asset
 storage, record license/provenance metadata, or attach it to a project/shot.
 Those are the next asset-pipeline tasks. Confirm the current model and credit
 cost in your Meshy account before approval.
+
+
+## ComfyUI workflow execution
+
+Configure `CREATOROS_COMFYUI_BASE_URL` on the backend (for example,
+`http://127.0.0.1:8188` when ComfyUI runs on the same host). Remote ComfyUI
+servers must use HTTPS. Optionally set `CREATOROS_COMFYUI_API_TOKEN` if your
+deployment uses a bearer token. Do not expose an unauthenticated ComfyUI
+instance to the public internet.
+
+CreatorOS exposes authenticated routes (send `X-CreatorOS-Key`):
+- `POST /integrations/comfyui/workflows` — submit a ComfyUI API-format workflow.
+  The request must include `approved: true` for this execution.
+- `GET /integrations/comfyui/queue` — inspect running and pending queue items.
+- `GET /integrations/comfyui/history/{prompt_id}` — retrieve completed workflow
+  history and output metadata.
+
+Export workflows in ComfyUI's API format, not the ordinary UI workflow JSON.
+The adapter submits to `/prompt` and checks `/queue` and
+`/history/{prompt_id}`. It does not yet download generated images, manage
+workflow templates, inspect node compatibility, or store results in project
+asset storage. ComfyUI's server documentation describes these routes and its
+WebSocket event stream for live progress; WebSocket progress is a follow-up
+integration.
