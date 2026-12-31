@@ -36,6 +36,12 @@ Open http://127.0.0.1:8000 and API docs at /docs.
 
 The continuity report checks metadata and reference assignment. It does not yet use computer vision to judge visual similarity. Paid generation requires a separate shot-level approval and a user-supplied cost estimate; project-wide budget enforcement is not implemented yet.
 
+## Luma Ray 3.2 provider
+Set `CREATOROS_LUMA_API_KEY` on the server. Approve a shot with POST /projects/{project_id}/shots/{shot_id}/approve-generation, then submit with POST /projects/{project_id}/shots/{shot_id}/generate-luma and poll with GET /projects/{project_id}/shots/{shot_id}/generation-luma. This adapter supports 5s/10s Ray 3.2 requests and structured start/end or multi-keyframe references. Luma output URLs expire after about one hour; copy generated media to durable object storage before expiry.
+
+## Editorial export
+GET /projects/{project_id}/timeline.otio exports an OTIO JSON picture cut list. Shots without media are exported as missing references so the planned edit can be reviewed before generation. Transition intentions are retained in CreatorOS metadata; NLE-specific transition rendering is not automatically created.
+
 ## Video provider
 Configure `CREATOROS_FAL_KEY` and `CREATOROS_FAL_VIDEO_ENDPOINT` server-side. The endpoint input schema is model-specific; verify it before enabling paid jobs. Never expose API keys in frontend code or commit them.
 

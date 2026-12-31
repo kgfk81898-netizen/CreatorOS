@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     api_key: str = "change-me"
     fal_key: str = ""
     fal_video_endpoint: str = ""
+    luma_api_key: str = ""
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
     temporal_task_queue: str = "creatoros-production"

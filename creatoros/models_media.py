@@ -41,6 +41,7 @@ class Shot(Base):
     start_frame_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
     end_frame_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
     keyframe_uris: Mapped[list] = mapped_column(JSON, default=list)
+    keyframe_indexes: Mapped[list] = mapped_column(JSON, default=list)
     transition_in: Mapped[str] = mapped_column(String(80), default="cut")
     transition_out: Mapped[str] = mapped_column(String(80), default="cut")
     edit_notes: Mapped[str] = mapped_column(Text, default="")

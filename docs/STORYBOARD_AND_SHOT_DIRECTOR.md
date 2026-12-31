@@ -20,9 +20,17 @@ Temporal Activities can execute more than once. Paid provider submission must th
 - `GET /projects/{project_id}/storyboard` returns an ordered storyboard report with scene/shot duration totals and coverage warnings.
 - `GET /projects/{project_id}/shots` returns the expanded shot fields.
 
+## Luma Ray 3.2 adapter details
+- Uses POST /v1/generations and GET /v1/generations/{id} with Bearer authentication.
+- Sends model ray-3.2, type video, resolution, aspect ratio and duration.
+- Sends either start/end anchor frames or parallel keyframe/keyframe-index arrays; never both.
+- Validates duration (5s/10s), aspect ratio, resolution, HTTPS references, keyframe count, index uniqueness and frame bounds.
+- Completed MP4 URLs are presigned and expire after approximately one hour. The current adapter exposes the URL but does not yet copy the bytes to durable storage.
+- No live paid generation was submitted during implementation.
+
 ## Not yet implemented
-- A model-specific Luma Ray 3.2 adapter that sends keyframes and frame indexes in the actual request schema.
-- OpenTimelineIO export/import and editorial round-trip tests.
+- Luma Ray 3.2 model-specific adapter now sends keyframes and frame indexes using the documented request schema (5s/10s only).
+- OTIO JSON picture cut-list export is implemented; import and NLE round-trip tests remain.
 - Automated storyboard image generation and visual review.
 - Visual continuity scoring using image/video embeddings or vision models.
 - Blender render worker, FFmpeg normalization/mix/render jobs.

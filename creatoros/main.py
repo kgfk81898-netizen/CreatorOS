@@ -570,3 +570,147 @@ async def storyboard_report(project_id: str):
                 "shot_count": sum(len(s["shots"]) for s in result), "planned_seconds": total_seconds,
                 "planned_minutes": round(total_seconds / 60, 2), "scenes": result,
                 "issues": issues, "ready_for_storyboard_review": not any(x["severity"] == "error" for x in issues)}
+
+
+@app.post("/projects/{project_id}/shots/{shot_id}/generate-luma")
+async def generate_shot_luma(project_id: str, shot_id: str):
+    """Submit an explicitly approved shot to Luma Ray 3.2."""
+    from creatoros.luma_provider import LumaRay32Provider, LumaNotConfigured, build_ray32_payload
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.generation_approved:
+            raise HTTPException(409, "Paid generation requires explicit shot-level approval first")
+        if shot.provider_job_id:
+            raise HTTPException(409, "This shot already has a provider job")
+        if shot.duration_seconds not in (5, 10):
+            raise HTTPException(422, "Luma Ray 3.2 adapter accepts 5 or 10 second shots only")
+        prompt = "\\n".join(part for part in [
+            shot.visual_prompt or shot.description,
+            ("Camera: " + shot.camera) if shot.camera else "",
+            ("Framing: " + shot.framing) if shot.framing else "",
+            ("Movement: " + shot.camera_movement) if shot.camera_movement else "",
+            ("Blocking: " + shot.subject_blocking) if shot.subject_blocking else "",
+            ("Action beats: " + str(shot.action_beats)) if shot.action_beats else "",
+            ("Dialogue: " + shot.dialogue) if shot.dialogue else "",
+            ("Lighting: " + shot.lighting_notes) if shot.lighting_notes else "",
+            ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
+        ] if part)
+        try:
+            payload = build_ray32_payload(
+                prompt=prompt, duration_seconds=shot.duration_seconds,
+                aspect_ratio=shot.aspect_ratio,
+                start_frame_uri=shot.start_frame_uri,
+                end_frame_uri=shot.end_frame_uri,
+                keyframe_uris=shot.keyframe_uris,
+                keyframe_indexes=shot.keyframe_indexes,
+            )
+            provider = LumaRay32Provider()
+            job = await provider.submit(payload)
+        except LumaNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Luma submission failed: " + str(exc)[:200])
+        shot.provider_job_id = job["request_id"]
+        shot.provider_status_url = job["status_url"]
+        shot.provider_response_url = job["status_url"]
+        shot.provider_name = "luma_ray_3_2"
+        shot.status = "queued"
+        await session.commit()
+        return {"shot_id": shot.id, "provider": "luma_ray_3_2",
+                "generation_id": shot.provider_job_id, "status": "queued"}
+
+@app.get("/projects/{project_id}/shots/{shot_id}/generation-luma")
+async def poll_shot_luma(project_id: str, shot_id: str):
+    """Poll Luma generation; completed output URLs are temporary presigned links."""
+    from creatoros.luma_provider import LumaRay32Provider, LumaNotConfigured
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if shot.provider_name != "luma_ray_3_2" or not shot.provider_job_id:
+            raise HTTPException(409, "No Luma generation exists for this shot")
+        try:
+            data = await LumaRay32Provider().status(shot.provider_job_id)
+            state = str(data.get("state", "unknown")).lower()
+            if state == "completed":
+                outputs = data.get("output") or []
+                video = next((item.get("url") for item in outputs if item.get("type") == "video" and item.get("url")), None)
+                if video:
+                    shot.asset_url = video
+                    shot.status = "review"
+                else:
+                    shot.status = "failed"
+                    shot.provider_error = "Luma completed without a video URL"
+            elif state == "failed":
+                shot.status = "failed"
+                shot.provider_error = str(data.get("failure_reason") or data.get("failure_code") or "Luma generation failed")[:2000]
+            else:
+                shot.status = "processing" if state in {"dreaming", "processing", "rendering"} else "queued"
+            await session.commit()
+            return {"shot_id": shot.id, "status": shot.status, "provider_state": state,
+                    "asset_url": shot.asset_url,
+                    "url_expiry_note": "Luma output URLs are presigned and expire after about one hour; copy the asset to durable storage promptly." if shot.asset_url else None,
+                    "failure_reason": data.get("failure_reason")}
+        except LumaNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Luma polling failed: " + str(exc)[:200])
+
+@app.get("/projects/{project_id}/timeline.otio")
+async def export_project_timeline_otio(project_id: str):
+    """Export an OTIO-compatible picture cut list with source media references."""
+    from fastapi.responses import Response
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        scenes = list((await session.scalars(
+            select(Scene).where(Scene.project_id == project_id).order_by(Scene.number)
+        )).all())
+        clips = []
+        for scene in scenes:
+            shots = list((await session.scalars(
+                select(Shot).where(Shot.scene_id == scene.id).order_by(Shot.number)
+            )).all())
+            for shot in shots:
+                rate = shot.frame_rate or 24
+                duration = shot.duration_seconds * rate
+                media_ref = ({"OTIO_SCHEMA": "ExternalReference.1", "target_url": shot.asset_url,
+                              "available_range": {"OTIO_SCHEMA": "TimeRange.1",
+                                  "start_time": {"OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": rate},
+                                  "duration": {"OTIO_SCHEMA": "RationalTime.1", "value": duration, "rate": rate}},
+                              "metadata": {}}
+                             if shot.asset_url else
+                             {"OTIO_SCHEMA": "MissingReference.1", "name": "Pending: " + shot.description,
+                              "available_range": None, "metadata": {}})
+                clips.append({
+                    "OTIO_SCHEMA": "Clip.2", "name": f"SC{scene.number:03d}_SH{shot.number:03d}_{shot.description[:60]}",
+                    "media_reference": media_ref,
+                    "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                        "start_time": {"OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": rate},
+                        "duration": {"OTIO_SCHEMA": "RationalTime.1", "value": duration, "rate": rate}},
+                    "effects": [], "markers": [],
+                    "metadata": {"creatoros": {"scene_id": scene.id, "shot_id": shot.id,
+                        "status": shot.status, "transition_in_intent": shot.transition_in,
+                        "transition_out_intent": shot.transition_out, "dialogue": shot.dialogue,
+                        "sound_design": shot.sound_design, "edit_notes": shot.edit_notes}}
+                })
+        timeline = {"OTIO_SCHEMA": "Timeline.1", "name": project.title,
+            "global_start_time": None, "metadata": {"creatoros": {"project_id": project_id}},
+            "tracks": {"OTIO_SCHEMA": "Stack.1", "name": "Tracks", "children": [
+                {"OTIO_SCHEMA": "Track.1", "name": "Picture", "kind": "Video",
+                 "children": clips, "source_range": None, "effects": [], "markers": [], "metadata": {}}
+            ], "source_range": None, "effects": [], "markers": [], "metadata": {}}}
+        return Response(content=__import__("json").dumps(timeline, ensure_ascii=False, indent=2),
+                        media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{project_id}.otio"'})
