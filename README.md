@@ -138,3 +138,29 @@ single-stage execution, not an always-on background agent.
 The local LLM and the media providers are different layers. fal, Luma, Runway,
 ElevenLabs and Sync Labs adapters still require their own server-side credentials
 and may incur usage charges. Paid media generation must retain shot-level approval.
+
+
+## Multi-provider media failover (in progress)
+
+CreatorOS now includes a provider-neutral `MediaFailoverRouter` that can try
+multiple registered video providers in priority order. Provider adapters must
+implement the same async contract and declare capability support. The router
+records which providers were attempted, skips providers whose exact estimate
+exceeds the user's approved per-shot cap, and only falls back after a definite
+retryable rejection (for example, a confirmed quota-exhausted response).
+
+**Safety rule:** a timeout or lost response after submission is treated as an
+unknown outcome. The router stops instead of submitting the same shot to another
+vendor, because the original job may still be running and could be billed.
+Invalid prompts, safety rejections and other non-retryable errors also stop
+fallback. Every vendor still needs its own API credentials, quota and adapter;
+this router does not create free credits or automatically connect vendor
+accounts.
+
+Potential providers to register as adapters include Runway Dev (multi-lab API
+and model router), direct Luma API, direct Kling API, direct BytePlus ModelArk
+(Seedance), and fal. Existing Runway character-performance, Luma and fal code
+paths should be wrapped by adapters rather than duplicated. PixVerse and
+Google Flow are not treated as server-side API providers until their current
+API access and terms are verified. This commit adds the routing core and tests;
+it does **not** yet register these vendors or connect the Floot UI.
