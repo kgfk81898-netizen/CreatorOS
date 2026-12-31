@@ -1,10 +1,13 @@
 from contextlib import asynccontextmanager
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from uuid import uuid4
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask
+from creatoros.models_media import Scene, Shot
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
 
@@ -15,7 +18,12 @@ async def lifespan(app: FastAPI):
     await init_db()
     yield
 
-app = FastAPI(title="CreatorOS API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="CreatorOS API", version="0.2.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.get("/", include_in_schema=False)
+async def dashboard():
+    return FileResponse("static/index.html")
 
 class ProjectCreate(BaseModel):
     title: str = Field(min_length=1, max_length=240)
@@ -105,3 +113,72 @@ async def run_next(project_id: str):
         await runner.run_one(session, task)
         await session.commit()
         return task_json(task)
+
+class SceneCreate(BaseModel):
+    number: int = Field(ge=1)
+    title: str = Field(min_length=1, max_length=240)
+    synopsis: str = ""
+    location: str = ""
+    time_of_day: str = ""
+    target_seconds: int = Field(default=120, ge=1, le=1800)
+
+class ShotCreate(BaseModel):
+    number: int = Field(ge=1)
+    description: str = Field(min_length=1)
+    duration_seconds: int = Field(default=6, ge=1, le=60)
+    camera: str = ""
+    visual_prompt: str = ""
+    continuity_notes: str = ""
+
+@app.post("/projects/{project_id}/scenes", status_code=201)
+async def create_scene(project_id: str, payload: SceneCreate):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        scene = Scene(id=str(uuid4()), project_id=project_id, **payload.model_dump())
+        session.add(scene)
+        await session.commit()
+        return {"id": scene.id, **payload.model_dump()}
+
+@app.get("/projects/{project_id}/scenes")
+async def list_scenes(project_id: str):
+    async with SessionLocal() as session:
+        scenes = (await session.scalars(select(Scene).where(Scene.project_id == project_id).order_by(Scene.number))).all()
+        return [{"id": s.id, "number": s.number, "title": s.title, "synopsis": s.synopsis,
+                 "location": s.location, "time_of_day": s.time_of_day, "target_seconds": s.target_seconds} for s in scenes]
+
+@app.post("/projects/{project_id}/scenes/{scene_id}/shots", status_code=201)
+async def create_shot(project_id: str, scene_id: str, payload: ShotCreate):
+    async with SessionLocal() as session:
+        scene = await session.get(Scene, scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Scene not found")
+        shot = Shot(id=str(uuid4()), scene_id=scene_id, **payload.model_dump())
+        session.add(shot)
+        await session.commit()
+        return {"id": shot.id, **payload.model_dump(), "status": shot.status}
+
+@app.get("/projects/{project_id}/shots")
+async def list_shots(project_id: str):
+    async with SessionLocal() as session:
+        scenes = (await session.scalars(select(Scene).where(Scene.project_id == project_id))).all()
+        if not scenes:
+            return []
+        shots = (await session.scalars(select(Shot).where(Shot.scene_id.in_([s.id for s in scenes])).order_by(Shot.scene_id, Shot.number))).all()
+        return [{"id": s.id, "scene_id": s.scene_id, "number": s.number, "description": s.description,
+                 "duration_seconds": s.duration_seconds, "camera": s.camera, "status": s.status,
+                 "continuity_notes": s.continuity_notes, "asset_url": s.asset_url} for s in shots]
+
+@app.get("/projects/{project_id}/progress")
+async def project_progress(project_id: str):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        tasks = (await session.scalars(select(ProductionTask).where(ProductionTask.project_id == project_id))).all()
+        scenes = (await session.scalars(select(Scene).where(Scene.project_id == project_id))).all()
+        shots = []
+        if scenes:
+            shots = (await session.scalars(select(Shot).where(Shot.scene_id.in_([s.id for s in scenes])))).all()
+        states = ["blocked", "ready", "running", "review", "completed", "failed"]
+        return {"project_id": project_id, "task_counts": {state: sum(t.status == state for t in tasks) for state in states},
+                "scene_count": len(scenes), "shot_count": len(shots), "shot_seconds_planned": sum(s.duration_seconds for s in shots)}
