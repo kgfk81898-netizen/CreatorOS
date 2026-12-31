@@ -222,3 +222,73 @@ async def durable_approve(project_id: str, task_id: str):
         raise
     except Exception as exc:
         raise HTTPException(503, "Could not signal durable workflow: " + str(exc)[:180])
+
+
+@app.post("/projects/{project_id}/shots/{shot_id}/generate")
+async def generate_shot(project_id: str, shot_id: str):
+    """Submit one paid shot-generation job to the configured fal endpoint."""
+    from creatoros.fal_provider import FalQueueProvider, ProviderNotConfigured
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if shot.provider_job_id:
+            raise HTTPException(409, "This shot already has a provider job; poll it instead of resubmitting")
+        prompt = "\\n".join(part for part in [
+            shot.visual_prompt or shot.description,
+            ("Camera: " + shot.camera) if shot.camera else "",
+            ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
+            ("Scene: " + scene.title + ". " + scene.synopsis) if scene.synopsis else "",
+        ] if part)
+        try:
+            provider = FalQueueProvider()
+            job = await provider.submit({"prompt": prompt, "duration": shot.duration_seconds})
+        except ProviderNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Provider submission failed: " + str(exc)[:200])
+        shot.provider_job_id = job["request_id"]
+        shot.provider_status_url = job["status_url"]
+        shot.provider_response_url = job["response_url"]
+        shot.provider_name = "fal"
+        shot.status = "queued"
+        await session.commit()
+        return {"shot_id": shot.id, "provider": "fal", "request_id": shot.provider_job_id, "status": "queued"}
+
+@app.get("/projects/{project_id}/shots/{shot_id}/generation")
+async def get_shot_generation(project_id: str, shot_id: str):
+    """Poll an existing asynchronous provider job without submitting a duplicate."""
+    from creatoros.fal_provider import FalQueueProvider, ProviderNotConfigured
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.provider_status_url:
+            raise HTTPException(409, "No provider job has been submitted for this shot")
+        try:
+            provider = FalQueueProvider()
+            status = await provider.status(shot.provider_status_url)
+            state = status.get("status", "unknown").lower()
+            result = None
+            if state == "completed" and shot.provider_response_url:
+                result = await provider.result(shot.provider_response_url)
+                # Do not assume a model-specific output schema; expose the result and
+                # let the frontend/user approve the correct media URL explicitly.
+                shot.status = "review"
+            elif state in {"failed", "error"}:
+                shot.status = "failed"
+                shot.provider_error = str(status.get("error", "Provider job failed"))[:2000]
+            else:
+                shot.status = "processing" if state in {"in_progress", "running"} else "queued"
+            await session.commit()
+            return {"shot_id": shot.id, "status": shot.status, "provider_status": status, "result": result}
+        except ProviderNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "Provider polling failed: " + str(exc)[:200])

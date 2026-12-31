@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CreatorOS — Production Studio</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b0d12;--panel:#141923;--line:#293244;--muted:#9aa6b8;--text:#f3f5f8;--accent:#a78bfa}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#25203a 0,transparent 34%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}
+    header{padding:28px max(22px,calc((100% - 1180px)/2));border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+    .brand{font-size:20px;font-weight:750;letter-spacing:.04em}.brand span{color:var(--accent)}main{max-width:1180px;margin:34px auto;padding:0 22px}
+    h1{font-size:clamp(28px,5vw,46px);line-height:1.08;margin:0 0 12px}.sub{color:var(--muted);max-width:760px;margin:0 0 28px}
+    .grid{display:grid;grid-template-columns:1.1fr .9fr;gap:18px}.card{background:linear-gradient(160deg,#171e2a,#111620);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 18px 50px #0003}
+    h2{font-size:17px;margin:0 0 18px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat{background:#0d121b;border:1px solid var(--line);border-radius:12px;padding:14px}.stat b{display:block;font-size:23px}.stat small{color:var(--muted)}
+    label{display:block;color:#cbd5e1;margin:12px 0 6px}input,textarea,select{width:100%;padding:12px 13px;background:#0c1119;border:1px solid #344054;border-radius:10px;color:var(--text);font:inherit}textarea{min-height:100px;resize:vertical}
+    button{background:var(--accent);border:0;border-radius:10px;padding:12px 18px;color:#160e29;font-weight:750;cursor:pointer;margin-top:14px}button.secondary{background:#273244;color:var(--text)}
+    .row{display:flex;gap:10px;flex-wrap:wrap}.list{margin-top:16px;display:grid;gap:10px}.item{padding:13px;background:#0c1119;border:1px solid var(--line);border-radius:12px}.item small{display:block;color:var(--muted)}
+    .notice{color:#f5d58b;background:#352b17;border:1px solid #6c5427;padding:12px;border-radius:10px;margin-top:16px}.status{color:#a7f3d0}
+    @media(max-width:780px){.grid{grid-template-columns:1fr}header{padding:20px 22px}.stats{grid-template-columns:1fr 1fr}}
+  </style>
+</head>
+<body>
+<header><div class="brand">CREATOR<span>OS</span></div><div style="color:var(--muted)">AI Film & Animation Studio · Preview</div></header>
+<main>
+  <h1>From story idea to<br>cinematic production.</h1>
+  <p class="sub">A production workspace for feature films, anime and cinematic 3D. Plan scenes, manage shots, coordinate specialist agents and track review gates.</p>
+  <div class="stats"><div class="stat"><b id="projectCount">—</b><small>Projects</small></div><div class="stat"><b id="agentCount">—</b><small>Specialist agents</small></div><div class="stat"><b>60–120m</b><small>Feature-film target</small></div></div>
+  <div class="grid" style="margin-top:18px">
+    <section class="card"><h2>Create a production</h2>
+      <form id="createForm">
+        <label>Project title</label><input name="title" required placeholder="The Last Horizon">
+        <label>Creative brief</label><textarea name="brief" placeholder="Describe the story, characters, world, tone and audience..."></textarea>
+        <div class="row"><div style="flex:1;min-width:130px"><label>Format</label><select name="format"><option value="feature_film">Feature film</option><option value="anime_film">Anime film</option><option value="animated_series">Animated series</option><option value="short_film">Short film</option></select></div>
+        <div style="flex:1;min-width:130px"><label>Runtime (minutes)</label><input name="target_minutes" type="number" min="1" max="300" value="90"></div></div>
+        <label>Visual direction</label><select name="visual_style"><option value="cinematic_3d">Cinematic 3D</option><option value="anime">Anime</option><option value="2d_animation">2D animation</option><option value="live_action">Live-action / realistic</option></select>
+        <button type="submit">Create production plan</button>
+      </form><div id="formMessage" class="sub" style="margin:12px 0 0"></div>
+    </section>
+    <section class="card"><h2>Your productions</h2><div id="projects" class="list">Loading projects…</div><button class="secondary" id="refresh">Refresh</button>
+      <div class="notice">Media generation is disabled until a provider API key and model endpoint are configured. The current mock mode does not spend credits or create video.</div>
+    </section>
+  </div>
+  <section class="card" style="margin-top:18px"><h2>Production principles</h2><div class="row"><div style="flex:1;min-width:210px"><b>Durable work</b><small class="sub">Projects are split into resumable stages rather than one fragile long request.</small></div><div style="flex:1;min-width:210px"><b>Continuity first</b><small class="sub">Character, location, prop and shot references are tracked across scenes.</small></div><div style="flex:1;min-width:210px"><b>Human approval</b><small class="sub">Generated media remains in review until accepted.</small></div></div></section>
+</main>
+<script>
+async function api(path,options={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...options});if(!r.ok)throw new Error((await r.text()).slice(0,300));return r.json()}
+async function load(){try{const [projects,agents]=await Promise.all([api('/projects'),api('/agents')]);document.getElementById('projectCount').textContent=projects.length;document.getElementById('agentCount').textContent=agents.length;const el=document.getElementById('projects');el.innerHTML=projects.length?'':'<div class="item">No productions yet. Create your first project.</div>';for(const p of projects){const d=document.createElement('div');d.className='item';d.innerHTML='<b></b><small></small><small></small>';d.children[0].textContent=p.title;d.children[1].textContent=p.format+' · '+p.target_minutes+' min · '+p.visual_style;d.children[2].textContent='Status: '+p.status+' · ID: '+p.id;el.appendChild(d)}}catch(e){document.getElementById('projects').textContent='API unavailable: '+e.message}}
+document.getElementById('createForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);const body=Object.fromEntries(f.entries());body.target_minutes=Number(body.target_minutes);try{const r=await api('/projects',{method:'POST',body:JSON.stringify(body)});document.getElementById('formMessage').textContent='Production created. '+r.tasks_created+' workflow stages prepared.';e.target.reset();load()}catch(err){document.getElementById('formMessage').textContent=err.message}});
+document.getElementById('refresh').onclick=load;load();
+</script>
+</body></html>

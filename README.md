@@ -1,9 +1,19 @@
 # CreatorOS
 
-A multi-agent AI production studio for feature films, anime, 3D animation and short-form content.
+**Multi-agent AI film and content production studio.**
+
+CreatorOS is designed to coordinate long-form film, anime, 2D animation, cinematic 3D and short-form production through durable workflows and specialist agents.
+
+## Current capabilities
+- FastAPI backend with project and agent endpoints.
+- Feature-film production pipeline with explicit review/approval gates.
+- Scene and shot planning data model.
+- Durable workflow integration using Temporal (optional runtime service).
+- Initial fal queue adapter for asynchronous video generation (requires server-side credentials and a configured endpoint).
+- Browser dashboard for creating and listing productions.
+- Mock provider remains the default; it does not spend credits or generate media.
 
 ## Run locally
-
 ```bash
 python -m venv .venv
 source .venv/bin/activate
@@ -11,30 +21,12 @@ pip install -r requirements.txt
 cp .env.example .env
 uvicorn creatoros.main:app --reload
 ```
+Open http://127.0.0.1:8000. API docs: http://127.0.0.1:8000/docs.
 
-Open http://localhost:8000 for the production dashboard and http://localhost:8000/docs for the API.
+## Configure video generation
+Set `CREATOROS_FAL_KEY` and `CREATOROS_FAL_VIDEO_ENDPOINT` in the server environment. Choose an endpoint only after checking its live input schema and price. The key must never be placed in frontend code or committed.
 
-## Durable execution
+## Important
+The current provider integration is an adapter foundation, not a turnkey film generator. Model schemas differ; the initial generic adapter expects the configured endpoint to accept a `prompt` field. Feature-film quality requires approved character references, storyboard/keyframes, continuity checks, revisions, sound, editing and human review.
 
-Start a Temporal server separately, then run:
-
-```bash
-python -m creatoros.temporal_worker
-```
-
-Create a project in the dashboard, then call POST /projects/{project_id}/start-durable. Each stage is saved and enters human review. Approve a stage through POST /projects/{project_id}/durable-approve/{task_id}. See [docs/DURABLE_WORKERS.md](docs/DURABLE_WORKERS.md).
-
-## What works now
-
-- Dashboard for creating and selecting projects.
-- Specialist agent registry and staged production workflow.
-- Database-backed projects, tasks, scenes and shot plans.
-- Human approval gates.
-- Temporal workflow/worker integration for durable stage orchestration.
-- Optional fal queue adapter foundation.
-
-## What does not work yet
-
-The mock provider does not generate actual media. The fal adapter is not yet connected to the shot workflow and still needs model-specific request schemas, cost controls, result/webhook handling and asset storage. Blender/FFmpeg rendering, character reference management, timeline editing, authentication, billing and social publishing are future milestones.
-
-CreatorOS is not currently a Disney-level film generator. This repository is an early engineering prototype for the production system needed to build one.
+See `docs/ARCHITECTURE.md`, `docs/RESEARCH_AND_PROVIDER_STRATEGY.md`, and `docs/FEATURE_FILM_COST_MODEL.md`.
