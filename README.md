@@ -45,6 +45,9 @@ After a Luma job completes, POST /projects/{project_id}/shots/{shot_id}/archive-
 ## Automatic picture assembly
 POST /projects/{project_id}/assemble-picture-cut requires every shot to have archived local media. It validates the local files with ffprobe, normalizes each clip to 1920x1080/24fps H.264, and creates a silent review-cut.mp4 using FFmpeg's concat filter. This is intentionally a picture-only first assembly pass: it does not mix dialogue/music/effects, render transitions, add subtitles, or judge visual continuity. Install FFmpeg and ffprobe on the worker host. Configure CREATOROS_FFMPEG_BINARY, CREATOROS_FFPROBE_BINARY and CREATOROS_ASSEMBLY_TIMEOUT_SECONDS as needed.
 
+## Lip synchronization
+Configure CREATOROS_SYNC_API_KEY server-side. POST /projects/{project_id}/shots/{shot_id}/lipsync accepts public HTTPS video/audio URLs, a Sync Labs model (default sync-3), an idempotency key and explicit paid-generation approval. The shot must already be approved. Poll GET /projects/{project_id}/shots/{shot_id}/lipsync/{generation_id}; terminal statuses include COMPLETED, NO_OP, FAILED and REJECTED. This currently uses provider-accessible HTTPS URLs, not local file uploads. It does not automatically download/archive the provider output into the project yet.
+
 ## Character dialogue generation
 Configure CREATOROS_ELEVENLABS_API_KEY and optionally CREATOROS_ELEVENLABS_MODEL_ID (default eleven_multilingual_v2). POST /projects/{project_id}/generate-dialogue accepts ordered dialogue lines with project character IDs and ElevenLabs voice IDs. It generates one MP3 per line using the with-timestamps endpoint, stores character-level alignment JSON, and writes dialogue-manifest.json. Character voice IDs are supplied per request; the endpoint does not clone voices or infer the character's voice profile. Review generated lines before release.
 
