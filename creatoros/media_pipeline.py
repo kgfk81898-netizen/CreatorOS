@@ -155,3 +155,95 @@ async def assemble_picture_cut(
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _srt_timestamp(milliseconds: int) -> str:
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+def write_srt(cues: list[dict], destination: Path) -> Path:
+    if len(cues) > 5000:
+        raise MediaIngestError("Subtitle track exceeds 5000 cues")
+    lines, previous_start = [], -1
+    for index, cue in enumerate(cues, 1):
+        start, end = int(cue["start_ms"]), int(cue["end_ms"])
+        caption = str(cue["text"]).replace("\\r", " ").replace("\\n", " ").strip()
+        if start < 0 or end <= start or start < previous_start or not caption or len(caption) > 1000:
+            raise MediaIngestError("Invalid subtitle cue timing or text")
+        previous_start = start
+        lines.extend([str(index), f"{_srt_timestamp(start)} --> {_srt_timestamp(end)}", caption, ""])
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text("\\n".join(lines), encoding="utf-8")
+    return destination
+
+def build_audio_finish_command(video_path: Path, audio_paths: list[Path],
+    offsets_ms: list[int], gains: list[float], output_path: Path,
+    subtitles_path: Path | None = None, ffmpeg_binary: str = "ffmpeg") -> list[str]:
+    if not audio_paths or len(audio_paths) > 32:
+        raise MediaIngestError("Final audio mix requires between 1 and 32 audio tracks")
+    if len(audio_paths) != len(offsets_ms) or len(audio_paths) != len(gains):
+        raise MediaIngestError("Audio paths, offsets and gains must have matching lengths")
+    if any(x < 0 or x > 86400000 for x in offsets_ms) or any(x < 0 or x > 4 for x in gains):
+        raise MediaIngestError("Audio offsets or gains are outside supported bounds")
+    command = [ffmpeg_binary, "-hide_banner", "-y", "-i", str(video_path)]
+    for path in audio_paths:
+        command.extend(["-i", str(path)])
+    subtitle_index = 1 + len(audio_paths)
+    if subtitles_path:
+        command.extend(["-i", str(subtitles_path)])
+    filters, labels = [], []
+    for i, (offset, gain) in enumerate(zip(offsets_ms, gains), 1):
+        label = f"a{i}"
+        filters.append(f"[{i}:a:0]aresample=48000,asetpts=PTS-STARTPTS,volume={gain},adelay={offset}|{offset}[{label}]")
+        labels.append(f"[{label}]")
+    filters.append("".join(labels) + f"amix=inputs={len(audio_paths)}:duration=longest:normalize=0,"
+                   "loudnorm=I=-16:LRA=11:TP=-1.5[aout]")
+    command.extend(["-filter_complex", ";".join(filters), "-map", "0:v:0", "-map", "[aout]",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                    "-movflags", "+faststart"])
+    if subtitles_path:
+        command.extend(["-map", f"{subtitle_index}:s:0", "-c:s", "mov_text"])
+    command.append(str(output_path))
+    return command
+
+async def finish_video_with_audio(video_path: Path, audio_paths: list[Path],
+    offsets_ms: list[int], gains: list[float], output_path: Path,
+    subtitles_path: Path | None = None, ffmpeg_binary: str = "ffmpeg",
+    timeout_seconds: int = 7200) -> dict:
+    if not video_path.is_file() or any(not p.is_file() for p in audio_paths):
+        raise MediaIngestError("Video or audio input file is missing")
+    if subtitles_path and not subtitles_path.is_file():
+        raise MediaIngestError("Subtitle file is missing")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_path.with_name(output_path.stem + ".rendering.mp4")
+    temporary.unlink(missing_ok=True)
+    command = build_audio_finish_command(video_path, audio_paths, offsets_ms, gains,
+                                         temporary, subtitles_path, ffmpeg_binary)
+    try:
+        process = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE,
+                                                       stderr=asyncio.subprocess.PIPE)
+        try:
+            _, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.communicate()
+            raise
+        if process.returncode != 0:
+            raise MediaIngestError("FFmpeg audio finish failed: " + stderr.decode("utf-8", "replace")[-1500:])
+        if not temporary.is_file() or temporary.stat().st_size < 1024:
+            raise MediaIngestError("FFmpeg did not produce a valid final file")
+        os.replace(temporary, output_path)
+        digest = hashlib.sha256()
+        with output_path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return {"path": str(output_path), "size_bytes": output_path.stat().st_size,
+                "sha256": digest.hexdigest(), "audio_track_count": len(audio_paths),
+                "subtitles_embedded": bool(subtitles_path)}
+    except asyncio.TimeoutError as exc:
+        raise MediaIngestError("Audio finishing exceeded its time limit") from exc
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise

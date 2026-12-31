@@ -54,3 +54,35 @@ def test_local_media_path_accepts_existing_file_under_storage_root(tmp_path):
     video = root / "shot.mp4"
     video.write_bytes(b"video")
     assert local_media_path(video.as_uri(), root) == video.resolve()
+
+
+from pathlib import Path
+from creatoros.media_pipeline import build_audio_finish_command, write_srt, MediaIngestError
+
+def test_audio_finish_command_mixes_and_embeds_subtitles():
+    cmd = build_audio_finish_command(Path("/p/picture.mp4"),
+        [Path("/p/dialogue.wav"), Path("/p/music.wav")], [0, 1200], [1.0, 0.25],
+        Path("/p/final.mp4"), Path("/p/subtitles.srt"))
+    joined = " ".join(cmd)
+    assert "amix=inputs=2" in joined
+    assert "loudnorm=I=-16:LRA=11:TP=-1.5" in joined
+    assert "adelay=1200|1200" in joined
+    assert "-map 3:s:0" in joined
+    assert joined.count("-map 0:v:0") == 1
+    assert "mov_text" in joined
+    assert "-shortest" not in joined
+
+def test_audio_finish_rejects_invalid_parameters():
+    with pytest.raises(MediaIngestError):
+        build_audio_finish_command(Path("v"), [], [], [], Path("o"))
+    with pytest.raises(MediaIngestError):
+        build_audio_finish_command(Path("v"), [Path("a")], [0, 1], [1.0], Path("o"))
+    with pytest.raises(MediaIngestError):
+        build_audio_finish_command(Path("v"), [Path("a")], [0], [5.0], Path("o"))
+
+def test_write_srt_formats_and_sanitizes_caption_text(tmp_path):
+    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\\nthere"}],
+                       tmp_path / "subtitles.srt")
+    assert result.read_text(encoding="utf-8") == "1\\n00:00:01,500 --> 00:00:03,200\\nHello there\\n"
+    with pytest.raises(MediaIngestError):
+        write_srt([{"start_ms": 2000, "end_ms": 1000, "text": "bad"}], tmp_path / "bad.srt")

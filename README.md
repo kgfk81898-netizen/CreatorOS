@@ -48,6 +48,9 @@ POST /projects/{project_id}/assemble-picture-cut requires every shot to have arc
 ## Audio finishing and subtitles
 POST /projects/{project_id}/finish-film accepts 1-32 existing audio files inside the project's media directory, per-track start offsets and gains, plus optional caller-timed subtitle cues. It mixes audio with FFmpeg amix, applies EBU R128 loudnorm targeting -16 LUFS / -1.5 dBTP, and embeds subtitles as MP4 mov_text. It does not synthesize voices, transcribe dialogue or auto-align captions. Supply licensed audio and review the mix before release.
 
+## Audio finishing and subtitles
+POST /projects/{project_id}/finish-film accepts 1-32 existing audio files inside the project's media directory, per-track start offsets and gains, plus optional caller-timed subtitle cues. It mixes audio with FFmpeg amix, applies EBU R128 loudnorm targeting -16 LUFS / -1.5 dBTP, and embeds subtitles as MP4 mov_text. It does not synthesize voices, transcribe dialogue or auto-align captions. Supply licensed audio and review the mix before release.
+
 ## Editorial export
 GET /projects/{project_id}/timeline.otio exports an OTIO JSON picture cut list. Shots without media are exported as missing references so the planned edit can be reviewed before generation. Transition intentions are retained in CreatorOS metadata; NLE-specific transition rendering is not automatically created.
 
