@@ -37,6 +37,8 @@ class Shot(Base):
     provider_response_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     provider_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    generation_approved: Mapped[bool] = mapped_column(default=False)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     scene: Mapped[Scene] = relationship(back_populates="shots")

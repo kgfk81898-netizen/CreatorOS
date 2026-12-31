@@ -235,6 +235,8 @@ async def generate_shot(project_id: str, shot_id: str):
         scene = await session.get(Scene, shot.scene_id)
         if not scene or scene.project_id != project_id:
             raise HTTPException(404, "Shot not found in this project")
+        if not shot.generation_approved:
+            raise HTTPException(409, "Paid generation requires explicit shot-level approval first")
         if shot.provider_job_id:
             raise HTTPException(409, "This shot already has a provider job; poll it instead of resubmitting")
         prompt = "\\n".join(part for part in [

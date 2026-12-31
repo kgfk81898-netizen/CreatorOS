@@ -9,6 +9,7 @@ Multi-agent AI film and content production studio for feature films, anime, 2D a
 - Character bibles and reference-asset records.
 - Shot-level character/reference assignment.
 - Rule-based continuity preflight endpoint.
+- Explicit per-shot paid-generation approval gate.
 - Initial async fal queue adapter (requires model-specific configuration and server credentials).
 - Browser dashboard for project creation and listing.
 
@@ -29,8 +30,10 @@ Open http://127.0.0.1:8000 and API docs at /docs.
 - GET /projects/{project_id}/references
 - POST /projects/{project_id}/scenes/{scene_id}/shots
 - GET /projects/{project_id}/continuity-report
+- POST /projects/{project_id}/shots/{shot_id}/approve-generation
+- POST /projects/{project_id}/shots/{shot_id}/generate (requires approval)
 
-The continuity report checks metadata and reference assignment. It does not yet use computer vision to judge visual similarity.
+The continuity report checks metadata and reference assignment. It does not yet use computer vision to judge visual similarity. Paid generation requires a separate shot-level approval and a user-supplied cost estimate; project-wide budget enforcement is not implemented yet.
 
 ## Video provider
 Configure `CREATOROS_FAL_KEY` and `CREATOROS_FAL_VIDEO_ENDPOINT` server-side. The endpoint input schema is model-specific; verify it before enabling paid jobs. Never expose API keys in frontend code or commit them.
