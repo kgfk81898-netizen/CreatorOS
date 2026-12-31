@@ -5,10 +5,15 @@ from temporalio import workflow
 class FeatureFilmWorkflow:
     def __init__(self):
         self.approved_task_id = None
+        self.wake_requested = False
 
     @workflow.signal
     async def approve_stage(self, task_id: str):
         self.approved_task_id = task_id
+
+    @workflow.signal
+    async def wake(self):
+        self.wake_requested = True
 
     @workflow.run
     async def run(self, project_id: str) -> dict:
@@ -21,7 +26,15 @@ class FeatureFilmWorkflow:
                 heartbeat_timeout=timedelta(minutes=2),
             )
             if not result.get("task"):
-                return {"project_id": project_id, "completed_stages": completed, "status": "waiting_or_complete"}
+                if result.get("has_failures"):
+                    raise RuntimeError("One or more production tasks failed")
+                if result.get("is_complete"):
+                    return {"project_id": project_id, "completed_stages": completed, "status": "completed"}
+                # Keep the durable workflow alive while tasks are blocked or waiting
+                # for external work; a signal can wake it early after new work arrives.
+                self.wake_requested = False
+                await workflow.wait_condition(lambda: self.wake_requested, timeout=timedelta(seconds=30))
+                continue
             task = result["task"]
             if task["status"] == "review":
                 task_id = task["id"]

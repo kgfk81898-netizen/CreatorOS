@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask
-from creatoros.models_media import Scene, Shot
+from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
 from creatoros.config import settings
@@ -239,11 +239,31 @@ async def generate_shot(project_id: str, shot_id: str):
             raise HTTPException(409, "Paid generation requires explicit shot-level approval first")
         if shot.provider_job_id:
             raise HTTPException(409, "This shot already has a provider job; poll it instead of resubmitting")
+        characters = []
+        if shot.character_ids:
+            characters = list((await session.scalars(select(Character).where(Character.id.in_(shot.character_ids), Character.project_id == project_id))).all())
+        references = []
+        if shot.reference_asset_ids:
+            references = list((await session.scalars(select(ReferenceAsset).where(ReferenceAsset.id.in_(shot.reference_asset_ids), ReferenceAsset.project_id == project_id))).all())
+        location = await session.get(Location, shot.location_id) if shot.location_id else None
+        props = []
+        if shot.prop_ids:
+            props = list((await session.scalars(select(Prop).where(Prop.id.in_(shot.prop_ids), Prop.project_id == project_id))).all())
+        character_context = "\\n".join(
+            f"Character {c.name}: {c.canonical_appearance}. Wardrobe: {c.wardrobe_rules}. Avoid: {c.negative_constraints}"
+            for c in characters
+        )
+        reference_context = "\\n".join(f"Approved visual reference ({a.view_angle}): {a.uri}" for a in references if a.approved)
+        world_context = ""
+        if location:
+            world_context = f"Location {location.name}: {location.visual_description}. Lighting: {location.lighting_rules}. Geography: {location.geography_rules}"
+        prop_context = "\\n".join(f"Prop {p.name}: {p.description}. Continuity: {p.continuity_rules}" for p in props)
         prompt = "\\n".join(part for part in [
             shot.visual_prompt or shot.description,
             ("Camera: " + shot.camera) if shot.camera else "",
             ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
             ("Scene: " + scene.title + ". " + scene.synopsis) if scene.synopsis else "",
+            character_context, reference_context, world_context, prop_context,
         ] if part)
         try:
             provider = FalQueueProvider()
@@ -294,3 +314,77 @@ async def get_shot_generation(project_id: str, shot_id: str):
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Provider polling failed: " + str(exc)[:200])
+
+
+class GenerationApproval(BaseModel):
+    estimated_cost_usd: float = Field(gt=0, le=10000)
+
+@app.post("/projects/{project_id}/shots/{shot_id}/approve-generation")
+async def approve_shot_generation(project_id: str, shot_id: str, payload: GenerationApproval):
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if shot.provider_job_id:
+            raise HTTPException(409, "A provider job already exists for this shot")
+        shot.estimated_cost_usd = payload.estimated_cost_usd
+        shot.generation_approved = True
+        await session.commit()
+        return {"shot_id": shot.id, "generation_approved": True,
+                "estimated_cost_usd": shot.estimated_cost_usd}
+
+@app.get("/projects/{project_id}/continuity-report")
+async def continuity_report(project_id: str):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        characters = list((await session.scalars(select(Character).where(Character.project_id == project_id))).all())
+        scenes = list((await session.scalars(select(Scene).where(Scene.project_id == project_id))).all())
+        shots = []
+        if scenes:
+            shots = list((await session.scalars(select(Shot).where(Shot.scene_id.in_([s.id for s in scenes])))).all())
+        approved = list((await session.scalars(select(ReferenceAsset).where(
+            ReferenceAsset.project_id == project_id, ReferenceAsset.approved.is_(True)))).all())
+        by_character = {}
+        for asset in approved:
+            if asset.character_id:
+                by_character.setdefault(asset.character_id, []).append(asset.id)
+        known_characters = {c.id for c in characters}
+        issues = []
+        for shot in shots:
+            for cid in shot.character_ids or []:
+                if cid not in known_characters:
+                    issues.append({"shot_id": shot.id, "type": "unknown_character", "severity": "error"})
+                elif cid not in by_character:
+                    issues.append({"shot_id": shot.id, "type": "missing_approved_character_reference", "character_id": cid, "severity": "warning"})
+            if shot.character_ids and not (shot.continuity_notes or "").strip():
+                issues.append({"shot_id": shot.id, "type": "missing_continuity_notes", "severity": "warning"})
+            selected_refs = set(shot.reference_asset_ids or [])
+            if selected_refs and not selected_refs.issubset({a.id for a in approved}):
+                issues.append({"shot_id": shot.id, "type": "unapproved_reference_selected", "severity": "warning"})
+        return {"project_id": project_id, "characters": len(characters), "shots": len(shots),
+                "approved_references": len(approved), "issue_count": len(issues),
+                "ready_for_generation": not any(i["severity"] == "error" for i in issues),
+                "issues": issues,
+                "limitation": "Metadata validation only; no computer-vision identity comparison is performed."}
+
+
+@app.post("/projects/{project_id}/wake")
+async def wake_durable_workflow(project_id: str):
+    """Wake a live durable workflow after external work has made progress."""
+    try:
+        from temporalio.client import Client
+        async with SessionLocal() as session:
+            if not await session.get(Project, project_id):
+                raise HTTPException(404, "Project not found")
+        client = await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
+        handle = client.get_workflow_handle("creatoros-film-" + project_id)
+        await handle.signal("wake")
+        return {"accepted": True, "workflow_id": handle.id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Could not wake workflow: " + str(exc)[:180])

@@ -38,5 +38,8 @@ The continuity report checks metadata and reference assignment. It does not yet 
 ## Video provider
 Configure `CREATOROS_FAL_KEY` and `CREATOROS_FAL_VIDEO_ENDPOINT` server-side. The endpoint input schema is model-specific; verify it before enabling paid jobs. Never expose API keys in frontend code or commit them.
 
+## Durable workflow
+Start a project workflow with POST /projects/{project_id}/start-durable. Approve the current review stage through POST /projects/{project_id}/durable-approve/{task_id}. POST /projects/{project_id}/wake signals the workflow after external work makes progress. Run the worker with `python -m creatoros.temporal_worker`.
+
 ## Important
 CreatorOS is an orchestration and production-management platform, not a proprietary video foundation model. It cannot currently promise Disney-level output. Quality depends on provider models, approved visual references, animation/control workflows, shot-by-shot iteration, editing, sound and human creative direction.

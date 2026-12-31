@@ -1,6 +1,7 @@
 from temporalio import activity
+from sqlalchemy import select
 from creatoros.db import SessionLocal
-from creatoros.models import ProductionTask
+from creatoros.models import Project, ProjectStatus, ProductionTask
 from creatoros.runner import WorkflowRunner
 
 runner = WorkflowRunner()

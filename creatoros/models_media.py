@@ -30,6 +30,8 @@ class Shot(Base):
     continuity_notes: Mapped[str] = mapped_column(Text, default="")
     character_ids: Mapped[list] = mapped_column(JSON, default=list)
     reference_asset_ids: Mapped[list] = mapped_column(JSON, default=list)
+    location_id: Mapped[str | None] = mapped_column(ForeignKey("locations.id", ondelete="SET NULL"), nullable=True)
+    prop_ids: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(32), default="planned")
     asset_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider_job_id: Mapped[str | None] = mapped_column(String(240), nullable=True)
@@ -67,4 +69,24 @@ class ReferenceAsset(Base):
     view_angle: Mapped[str] = mapped_column(String(80), default="unspecified")
     approved: Mapped[bool] = mapped_column(default=False)
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Location(Base):
+    __tablename__ = "locations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    visual_description: Mapped[str] = mapped_column(Text, default="")
+    lighting_rules: Mapped[str] = mapped_column(Text, default="")
+    geography_rules: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Prop(Base):
+    __tablename__ = "props"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    continuity_rules: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
