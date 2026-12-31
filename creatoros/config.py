@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     fal_key: str = ""
     fal_video_endpoint: str = ""
     luma_api_key: str = ""
+    elevenlabs_api_key: str = ""
+    elevenlabs_model_id: str = "eleven_multilingual_v2"
     media_storage_dir: str = "./data/media"
     media_max_bytes: int = 2000000000
     ffmpeg_binary: str = "ffmpeg"
