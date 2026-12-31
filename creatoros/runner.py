@@ -9,8 +9,8 @@ class WorkflowRunner:
         self.provider = provider or MockProvider()
 
     async def run_one(self, session, task: ProductionTask) -> ProductionTask:
-        if task.status != TaskStatus.READY.value:
-            raise ValueError("Only READY tasks can be executed")
+        if task.status not in (TaskStatus.READY.value, TaskStatus.RUNNING.value):
+            raise ValueError("Only READY or interrupted RUNNING tasks can be executed")
         role = AGENTS.get(task.agent_role)
         if role is None:
             raise ValueError(f"Unknown agent role: {task.agent_role}")
