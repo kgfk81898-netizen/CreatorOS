@@ -12,6 +12,7 @@ from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
 from creatoros.config import settings
 from creatoros.integrations import list_integrations, get_integration
+from creatoros.mcp_gateway import (MCPGatewayError, list_mcp_servers, discover_mcp_tools, call_mcp_tool)
 
 runner = WorkflowRunner()
 
@@ -62,6 +63,44 @@ async def integration_detail(integration_id: str):
     if not item:
         raise HTTPException(404, "Integration not found")
     return item
+
+class MCPToolCall(BaseModel):
+    server_id: str = Field(min_length=1, max_length=80)
+    tool_name: str = Field(min_length=1, max_length=160)
+    arguments: dict = Field(default_factory=dict)
+    approved: bool = False
+
+
+@app.get("/mcp/servers")
+async def mcp_servers():
+    try:
+        return {"servers": list_mcp_servers()}
+    except MCPGatewayError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/mcp/servers/{server_id}/tools")
+async def mcp_server_tools(server_id: str):
+    try:
+        return {"server_id": server_id, "tools": await discover_mcp_tools(server_id)}
+    except MCPGatewayError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, "MCP server discovery failed: " + str(exc)[:160])
+
+
+@app.post("/mcp/tools/call")
+async def mcp_tool_call(payload: MCPToolCall):
+    try:
+        return await call_mcp_tool(
+            payload.server_id, payload.tool_name, payload.arguments, approved=payload.approved
+        )
+    except MCPGatewayError as exc:
+        status = 403 if "requires explicit approval" in str(exc) else 400
+        raise HTTPException(status, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, "MCP tool call failed; do not blindly retry side-effecting tools: " + str(exc)[:140])
+
 
 @app.get("/agents")
 async def agents():
