@@ -141,11 +141,12 @@ async def test_model_health_checks_configured_gateway_without_inference(monkeypa
     monkeypatch.setattr(litellm_provider.settings, "litellm_base_url", "http://gateway:4000/v1")
     monkeypatch.setattr(litellm_provider.settings, "litellm_model", "creative-planner")
     monkeypatch.setattr(litellm_provider.settings, "litellm_api_key", "gateway-key")
-    monkeypatch.setattr(litellm_provider.httpx, "AsyncClient", FakeHealthClient)
     FakeHealthClient.requested_urls = []
 
     transport = httpx.ASGITransport(app=main.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    real_async_client = httpx.AsyncClient
+    async with real_async_client(transport=transport, base_url="http://test") as client:
+        monkeypatch.setattr(litellm_provider.httpx, "AsyncClient", FakeHealthClient)
         response = await client.get(
             "/ai/models/health", headers={"X-CreatorOS-Key": "test-api-key"}
         )
