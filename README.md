@@ -461,3 +461,9 @@ selection policy. It deliberately reports `configuration_only`: it does not
 claim the gateway or local model is reachable until a separate health check is
 implemented. LiteLLM must be deployed and configured independently; CreatorOS
 does not provision provider accounts, API credits, or subscriptions.
+
+The authenticated `GET /ai/models/health` endpoint checks the configured
+LiteLLM `/v1/models` and/or Ollama `/api/tags` endpoints without generating
+content. This verifies endpoint reachability and reports the available model
+count; it does not prove that every configured model can successfully complete
+a generation request.
