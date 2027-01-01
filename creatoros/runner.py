@@ -8,6 +8,9 @@ from creatoros.workflow import refresh_ready_tasks
 def build_agent_provider():
     """Choose local Ollama when configured; otherwise retain explicit mock mode."""
     from creatoros.config import settings
+    if settings.litellm_base_url.strip() and settings.litellm_model.strip():
+        from creatoros.litellm_provider import LiteLLMAgentProvider
+        return LiteLLMAgentProvider()
     if settings.ollama_base_url.strip():
         from creatoros.ollama_provider import OllamaAgentProvider
         return OllamaAgentProvider()
