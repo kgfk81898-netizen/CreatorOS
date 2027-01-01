@@ -39,13 +39,18 @@ Do not place GitHub tokens, Render keys, CreatorOS production secrets, provider-
 ## Run
 
 ```bash
-python -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-python main.py
+python -m pip install --upgrade uv
+uv sync --project sandbox_orchestrator --group dev
+uv run --project sandbox_orchestrator python sandbox_orchestrator/main.py
 ```
 
 Expose only through an HTTPS reverse proxy. `GET /health` checks configuration. `POST /runs` requires `Authorization: Bearer <CREATOROS_SANDBOX_API_KEY>` and JSON with `prompt`, `approved: true`, `commit_sha`, and a unique `request_id`. `GET /runs/{request_id}` returns the persisted status and result (including the review patch) using the same bearer authentication. Set `CREATOROS_SANDBOX_STATE_DB` to a path on persistent VM storage; the default is `/var/lib/creatoros-sandbox/runs.sqlite3`. Protect this database as sensitive project data and back it up/rotate it according to your retention policy.
+
+## Dependency security status
+
+The dependency environment uses uv's `exclude-dependencies = ["orjson"]` plus the temporary `meteorjson[orjson]` compatibility shim because the OpenHands telemetry dependency `lmnr` pulls in vulnerable upstream `orjson`. Trail of Bits currently commits to maintaining meteorjson only through May 31, 2027, so this is a temporary bridge, not a permanent dependency choice. Migrate away from it before that date.
+
+As of January 1, 2027, the resolved OpenHands SDK dependency set also includes Pillow 13.0.0, which is affected by CVE-2026-137940. The Pillow maintainers have scheduled 13.1.0 for January 2, 2027; do not expose this service until the patched release is available, installed, and the dependency audit passes. The vulnerability concerns a crash in ImageMath integer division/modulo for crafted mode-I images; it is a real dependency finding even though the trigger is specific.
 
 ## Current limits — do not mistake this for production-ready isolation
 
