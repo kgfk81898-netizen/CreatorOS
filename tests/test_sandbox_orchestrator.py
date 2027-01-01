@@ -210,16 +210,20 @@ def test_openhands_runtime_uses_disposable_workspace_and_exports_patch(monkeypat
         def close(self):
             calls["closed"] = True
 
+    root = ModuleType("openhands")
+    root.__path__ = []
     sdk = ModuleType("openhands.sdk")
     sdk.LLM = FakeLLM
     sdk.Conversation = FakeConversation
     tools = ModuleType("openhands.tools")
+    tools.__path__ = []
     preset = ModuleType("openhands.tools.preset")
+    preset.__path__ = []
     default = ModuleType("openhands.tools.preset.default")
     default.get_default_agent = lambda **kwargs: {"agent": kwargs}
     workspace_module = ModuleType("openhands.workspace")
     workspace_module.DockerWorkspace = FakeWorkspace
-    monkeypatch.setitem(sys.modules, "openhands", ModuleType("openhands"))
+    monkeypatch.setitem(sys.modules, "openhands", root)
     monkeypatch.setitem(sys.modules, "openhands.sdk", sdk)
     monkeypatch.setitem(sys.modules, "openhands.tools", tools)
     monkeypatch.setitem(sys.modules, "openhands.tools.preset", preset)
