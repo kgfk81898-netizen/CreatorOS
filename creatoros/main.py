@@ -65,6 +65,36 @@ async def integration_detail(integration_id: str):
         raise HTTPException(404, "Integration not found")
     return item
 
+class ResearchSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=600)
+    count: int = Field(default=10, ge=1, le=20)
+    country: str = Field(default="CA", min_length=2, max_length=2, pattern="^[A-Za-z]{2}$")
+    search_lang: str = Field(default="en", min_length=2, max_length=8, pattern="^[A-Za-z-]+$")
+    freshness: str | None = Field(default=None, pattern="^(pd|pw|pm|py)$")
+
+
+@app.post("/research/search")
+async def research_search(
+    payload: ResearchSearchRequest,
+    x_creatoros_key: str | None = Header(default=None),
+):
+    """Search the public web and return source metadata; does not fetch page bodies."""
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.research_provider import BraveSearchProvider, ResearchProviderError
+    try:
+        return await BraveSearchProvider().search(
+            payload.query,
+            count=payload.count,
+            country=payload.country,
+            search_lang=payload.search_lang,
+            freshness=payload.freshness,
+        )
+    except ResearchProviderError as exc:
+        message = str(exc)
+        status = 503 if "Set CREATOROS_BRAVE" in message else 502
+        raise HTTPException(status, message)
+
+
 def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
     # MCP can control connected editors and paid tools; never expose these routes unauthenticated.
     if not settings.api_key or settings.api_key == "change-me":
