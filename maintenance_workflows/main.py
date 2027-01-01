@@ -29,6 +29,11 @@ def _agent_request(prompt: str, approved: bool) -> dict[str, str]:
         raise ValueError("OpenHands endpoint must be a valid HTTPS URL")
     if parsed.query or parsed.fragment:
         raise ValueError("OpenHands endpoint must not contain query or fragment data")
+    # Accept the documented .../v1 base URL as well as the server root.
+    path = parsed.path.rstrip("/")
+    if path.endswith("/v1"):
+        path = path[:-3].rstrip("/")
+    base = parsed._replace(path=path).geturl().rstrip("/")
     if not api_key:
         raise ValueError("OpenHands API key is not configured")
     if not model.startswith("openhands_"):
@@ -85,7 +90,11 @@ def _agent_request(prompt: str, approved: bool) -> dict[str, str]:
         raise RuntimeError("OpenHands returned an unexpected response shape") from exc
     if not isinstance(content, str):
         raise TypeError("OpenHands returned no text result")
-    return {"provider": "openhands", "status": "completed", "result": content}
+    result = {"provider": "openhands", "status": "completed", "result": content}
+    conversation_id = response.headers.get("X-OpenHands-ServerConversation-ID")
+    if conversation_id:
+        result["conversation_id"] = conversation_id
+    return result
 
 
 @app.task(
