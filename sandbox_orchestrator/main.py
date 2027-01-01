@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 app = FastAPI(title="CreatorOS Sandbox Orchestrator", version="0.1.0")
 _run_lock = threading.Lock()
-_REPO_RE = re.compile(r"^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.git$")
+_REPO_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$")
 _FORBIDDEN_NETWORKS = {"", "bridge", "host", "none"}
 
 
