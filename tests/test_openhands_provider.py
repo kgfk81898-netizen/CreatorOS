@@ -1,0 +1,53 @@
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+
+from creatoros.openhands_provider import OpenHandsError, run_maintenance_task
+from creatoros.config import settings
+
+
+@pytest.mark.asyncio
+async def test_openhands_requires_explicit_approval():
+    with pytest.raises(OpenHandsError, match="explicit approval"):
+        await run_maintenance_task(prompt="Review the code", approved=False)
+
+
+@pytest.mark.asyncio
+async def test_openhands_rejects_insecure_nonlocal_url(monkeypatch):
+    monkeypatch.setattr(settings, "openhands_base_url", "http://agent.example.com")
+    monkeypatch.setattr(settings, "openhands_api_key", "test-key")
+    with pytest.raises(OpenHandsError, match="HTTPS"):
+        await run_maintenance_task(prompt="Review the code", approved=True)
+
+
+@pytest.mark.asyncio
+async def test_openhands_requires_configured_profile(monkeypatch):
+    monkeypatch.setattr(settings, "openhands_base_url", "https://agent.example.com")
+    monkeypatch.setattr(settings, "openhands_api_key", "test-key")
+    monkeypatch.setattr(settings, "openhands_model", "gpt-4o")
+    with pytest.raises(OpenHandsError, match="openhands_<profile>"):
+        await run_maintenance_task(prompt="Review the code", approved=True)
+
+
+@pytest.mark.asyncio
+async def test_openhands_submits_approved_task(monkeypatch):
+    monkeypatch.setattr(settings, "openhands_base_url", "https://agent.example.com")
+    monkeypatch.setattr(settings, "openhands_api_key", "test-key")
+    monkeypatch.setattr(settings, "openhands_model", "openhands_maintenance")
+    response = httpx.Response(
+        200,
+        json={"choices": [{"message": {"content": "Patch prepared; tests passed."}}]},
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = False
+    client.post.return_value = response
+
+    with patch("creatoros.openhands_provider.httpx.AsyncClient", return_value=client):
+        result = await run_maintenance_task(prompt="Review a small bug", approved=True)
+
+    assert result["provider"] == "openhands"
+    assert result["status"] == "completed"
+    assert "tests passed" in result["result"]
+    client.post.assert_awaited_once()
