@@ -59,6 +59,7 @@ async def test_openhands_dispatch_uses_render_idempotency_key(monkeypatch):
             prompt="Review the provider tests",
             approved=True,
             request_id="maintenance-123",
+            commit_sha="a" * 40,
         ),
         "test-creatoros-key",
     )
