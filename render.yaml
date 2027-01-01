@@ -38,12 +38,10 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: python main.py
     envVars:
-      - key: CREATOROS_OPENHANDS_BASE_URL
+      - key: CREATOROS_SANDBOX_ORCHESTRATOR_URL
         sync: false
-      - key: CREATOROS_OPENHANDS_API_KEY
+      - key: CREATOROS_SANDBOX_ORCHESTRATOR_API_KEY
         sync: false
-      - key: CREATOROS_OPENHANDS_MODEL
-        value: openhands_maintenance
 
 databases:
   - name: creatoros-db
