@@ -79,7 +79,7 @@
       <div class="section-head"><div><h2>AI runtime control</h2><p>Connect the configured model gateway and inspect model availability.</p></div></div>
       <div class="panel" style="margin-bottom:16px">
         <div class="form-grid">
-          <div class="field full"><label for="adminKey">CreatorOS admin API key (kept in this page's memory only)</label><input id="adminKey" type="password" autocomplete="off" placeholder="Enter CREATOROS_API_KEY"></div>
+          <div class="field full"><label for="adminKey">CreatorOS admin API key (unlocks this private workspace; kept in memory only)</label><input id="adminKey" type="password" autocomplete="off" placeholder="Enter CREATOROS_API_KEY"></div>
         </div>
         <div class="form-actions"><button class="primary" type="button" id="unlockAI">Connect AI services</button><button class="secondary" type="button" id="refreshAI">Refresh connection</button></div>
         <div class="message" id="aiModelStatus" role="status" aria-live="polite">Admin access is required to inspect private model connections.</div>
@@ -201,11 +201,66 @@ function renderResearchResults(data,mode){
   });
 }
 async function load(){const status=document.getElementById('apiStatus');try{const results=await Promise.allSettled([api('/projects'),api('/agents'),api('/integrations')]);if(results[0].status==='fulfilled'){state.projects=results[0].value;document.getElementById('projectCount').textContent=state.projects.length}else{state.projects=[];document.getElementById('projectCount').textContent='—'}if(results[1].status==='fulfilled'){state.agents=results[1].value;document.getElementById('agentCount').textContent=state.agents.length}else{document.getElementById('agentCount').textContent='—'}if(results[2].status==='fulfilled'){state.integrations=results[2].value.integrations||[];document.getElementById('integrationCount').textContent=state.integrations.length;renderIntegrations()}else{document.getElementById('integrationCount').textContent='—';document.getElementById('integrationSummary').textContent='Integration catalog unavailable'}renderProjects();const failures=results.filter(x=>x.status==='rejected').length;status.textContent=failures?'Partially connected':'Studio connected';status.style.color=failures?'#f1bd78':'#83d9ac'}catch(error){status.textContent='Connection unavailable';status.style.color='#ffabb5';document.getElementById('recentProjects').textContent='Could not load project data.';document.getElementById('allProjects').textContent='Could not load project data.'}}
-document.querySelectorAll('.nav button').forEach(button=>button.addEventListener('click',()=>page(button.dataset.page)));document.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>page(button.dataset.goto)));document.getElementById('startProject').onclick=goCreate;document.getElementById('newProjectTop').onclick=goCreate;document.getElementById('newProjectList').onclick=goCreate;document.getElementById('exploreTools').onclick=()=>page('integrations');document.getElementById('backToProjects').onclick=()=>page('projects');document.getElementById('refreshStoryboard').onclick=loadStoryboard;document.getElementById('refreshCharacters').onclick=loadCharacters;document.getElementById('characterForm').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const payload=Object.fromEntries(new FormData(form).entries());const message=document.getElementById('characterMessage');try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/characters',{method:'POST',body:JSON.stringify(payload)});form.reset();message.textContent='Character profile created.';await loadCharacters();await loadStoryboard()}catch(error){message.textContent='Could not create character: '+error.message}});document.getElementById('sceneForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.currentTarget);const payload={number:Number(form.get('number')),title:form.get('title'),synopsis:form.get('synopsis'),location:form.get('location'),time_of_day:form.get('time_of_day'),target_seconds:Number(form.get('target_seconds'))};try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/scenes',{method:'POST',body:JSON.stringify(payload)});event.currentTarget.reset();document.getElementById('sceneNumber').value=state.scenes.length+1;await loadStoryboard()}catch(error){document.getElementById('detailMessage').textContent='Could not create scene: '+error.message}});document.getElementById('runNextStage').onclick=async()=>{const button=document.getElementById('runNextStage'),message=document.getElementById('detailMessage');button.disabled=true;message.textContent='Running next ready workflow stage…';try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/run-next',{method:'POST'});await openProject(state.activeProject);message.textContent=result.task?'A workflow stage was executed. Check its status below.':(result.message||'No stage was ready.')}catch(error){message.textContent='Could not run next stage: '+error.message}finally{button.disabled=false}};document.getElementById('refreshBtn').onclick=load;document.getElementById('refreshIntegrations').onclick=load;document.getElementById('menuBtn').onclick=()=>document.getElementById('sidebar').classList.toggle('open');
-document.getElementById('createForm').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('submitProject'),message=document.getElementById('formMessage');const form=new FormData(event.currentTarget);const payload=Object.fromEntries(form.entries());payload.target_minutes=Number(payload.target_minutes);button.disabled=true;button.textContent='Creating…';message.textContent='Preparing your production workspace…';try{const result=await api('/projects',{method:'POST',body:JSON.stringify(payload)});message.textContent='Production created. '+(result.tasks_created??'')+' workflow stages prepared.';event.currentTarget.reset();await document.getElementById('unlockAI').onclick=async()=>{const key=document.getElementById('adminKey').value.trim();if(!key){document.getElementById('aiModelStatus').textContent='Enter the CreatorOS admin API key first.';return}state.adminKey=key;await loadAIModels()};
+document.querySelectorAll('.nav button').forEach(button=>button.addEventListener('click',()=>page(button.dataset.page)));document.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>page(button.dataset.goto)));document.getElementById('startProject').onclick=goCreate;document.getElementById('newProjectTop').onclick=goCreate;document.getElementById('newProjectList').onclick=goCreate;document.getElementById('exploreTools').onclick=()=>page('integrations');document.getElementById('backToProjects').onclick=()=>page('projects');document.getElementById('refreshStoryboard').onclick=loadStoryboard;document.getElementById('refreshCharacters').onclick=loadCharacters;document.getElementById('characterForm').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const payload=Object.fromEntries(new FormData(form).entries());const message=document.getElementById('characterMessage');try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/characters',{method:'POST',body:JSON.stringify(payload)});form.reset();message.textContent='Character profile created.';await loadCharacters();await loadStoryboard()}catch(error){message.textContent='Could not create character: '+error.message}});document.getElementById('sceneForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.currentTarget);const payload={number:Number(form.get('number')),title:form.get('title'),synopsis:form.get('synopsis'),location:form.get('location'),time_of_day:form.get('time_of_day'),target_seconds:Number(form.get('target_seconds'))};try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/scenes',{method:'POST',body:JSON.stringify(payload)});event.currentTarget.reset();document.getElementById('sceneNumber').value=state.scenes.length+1;await loadStoryboard()}catch(error){document.getElementById('detailMessage').textContent='Could not create scene: '+error.message}});document.getElementById('runNextStage').onclick=async()=>{const button=document.getElementById('runNextStage'),message=document.getElementById('detailMessage');button.disabled=true;message.textContent='Running next ready workflow stage…';try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/run-next',{method:'POST'});await openProject(state.activeProject);message.textContent=result.task?'A workflow stage was executed. Check its status below.':(result.message||'No stage was ready.')}catch(error){message.textContent='Could not run next stage: '+error.message}finally{button.disabled=false}};document.getElementById('refreshBtn').onclick=load;
+document.getElementById('refreshIntegrations').onclick=load;
+document.getElementById('menuBtn').onclick=()=>document.getElementById('sidebar').classList.toggle('open');
+
+document.getElementById('unlockAI').onclick=async()=>{
+  const key=document.getElementById('adminKey').value.trim();
+  if(!key){document.getElementById('aiModelStatus').textContent='Enter the CreatorOS admin API key first.';return}
+  state.adminKey=key;
+  await load();
+  await loadAIModels();
+};
 document.getElementById('refreshAI').onclick=loadAIModels;
-document.getElementById('researchForm').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('runResearch'),status=document.getElementById('researchStatus'),query=document.getElementById('researchQuery').value.trim(),mode=document.getElementById('researchMode').value;button.disabled=true;status.textContent='Searching and collecting source metadata…';document.getElementById('researchResults').replaceChildren();try{const payload={query,country:'CA',search_lang:'en'};if(mode==='search'){payload.count=10;const freshness=document.getElementById('researchFreshness').value;if(freshness)payload.freshness=freshness}const result=await api('/research/'+mode,{method:'POST',body:JSON.stringify(payload)});renderResearchResults(result,mode);status.textContent=(mode==='context'?result.source_count:result.count)+' sources returned · '+result.provenance_note}catch(error){status.textContent='Research failed: '+error.message}finally{button.disabled=false}});
-load();page('projects')}catch(error){message.textContent='Could not create production: '+error.message}finally{button.disabled=false;button.textContent='Create production →'}});
+
+document.getElementById('researchForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=document.getElementById('runResearch');
+  const status=document.getElementById('researchStatus');
+  const query=document.getElementById('researchQuery').value.trim();
+  const mode=document.getElementById('researchMode').value;
+  button.disabled=true;
+  status.textContent='Searching and collecting source metadata…';
+  document.getElementById('researchResults').replaceChildren();
+  try{
+    const payload={query,country:'CA',search_lang:'en'};
+    if(mode==='search'){
+      payload.count=10;
+      const freshness=document.getElementById('researchFreshness').value;
+      if(freshness)payload.freshness=freshness;
+    }
+    const result=await api('/research/'+mode,{method:'POST',body:JSON.stringify(payload)});
+    renderResearchResults(result,mode);
+    status.textContent=(mode==='context'?result.source_count:result.count)+' sources returned · '+result.provenance_note;
+  }catch(error){
+    status.textContent='Research failed: '+error.message;
+  }finally{button.disabled=false}
+});
+
+document.getElementById('createForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=document.getElementById('submitProject');
+  const message=document.getElementById('formMessage');
+  const form=new FormData(event.currentTarget);
+  const payload=Object.fromEntries(form.entries());
+  payload.target_minutes=Number(payload.target_minutes);
+  button.disabled=true;
+  button.textContent='Creating…';
+  message.textContent='Preparing your production workspace…';
+  try{
+    const result=await api('/projects',{method:'POST',body:JSON.stringify(payload)});
+    message.textContent='Production created. '+(result.tasks_created??'')+' workflow stages prepared.';
+    event.currentTarget.reset();
+    await load();
+    page('projects');
+  }catch(error){
+    message.textContent='Could not create production: '+error.message;
+  }finally{
+    button.disabled=false;
+    button.textContent='Create production →';
+  }
+});
 load();
 </script>
 </body>
