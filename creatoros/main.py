@@ -5,6 +5,7 @@ from uuid import uuid4
 import secrets
 from fastapi import FastAPI, HTTPException, Header, Request
 from pydantic import BaseModel, Field
+from render.client.errors import RenderError
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask
@@ -416,7 +417,7 @@ async def openhands_dispatch(payload: OpenHandsDispatchRequest, x_creatoros_key:
             idempotency_key=payload.request_id,
         )
         return {"provider": "render_workflows", "status": str(run.status), "run_id": run.id}
-    except Exception as exc:
+    except (RenderError, ValueError, TypeError) as exc:
         raise HTTPException(502, "Could not start the durable maintenance workflow: " + type(exc).__name__)
 
 
