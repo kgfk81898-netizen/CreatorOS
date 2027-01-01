@@ -133,6 +133,8 @@ def validate_task(task: EngineeringTask) -> tuple[str, ...]:
         errors.append("at least one allowed repository path is required")
     if task.estimated_cost_usd is not None and task.estimated_cost_usd < 0:
         errors.append("estimated_cost_usd cannot be negative")
+    if not task.prohibited_actions or any(not item.strip() for item in task.prohibited_actions):
+        errors.append("explicit prohibited actions are required")
     return tuple(errors)
 
 
@@ -156,11 +158,13 @@ def select_tool(
         and task.task_type in tool.task_types
         and (task.risk != TaskRisk.CRITICAL or tool.max_risk == TaskRisk.CRITICAL)
         and _RISK_RANK[task.risk] <= _RISK_RANK[tool.max_risk]
-        and (task.risk == TaskRisk.LOW or tool.isolated_workspace)
+        and tool.isolated_workspace
         and (
             tool.max_task_cost_usd is None
-            or task.estimated_cost_usd is None
-            or task.estimated_cost_usd <= tool.max_task_cost_usd
+            or (
+                task.estimated_cost_usd is not None
+                and task.estimated_cost_usd <= tool.max_task_cost_usd
+            )
         )
     ]
     eligible.sort(key=lambda tool: (tool.priority, tool.tool_id))
@@ -176,6 +180,7 @@ def may_retry_or_fallback(state: EngineeringTaskState) -> bool:
     """Unknown submission outcomes must be reconciled, never blindly retried."""
     return state not in {
         EngineeringTaskState.RUNNING,
+        EngineeringTaskState.REVIEW,
         EngineeringTaskState.OUTCOME_UNKNOWN,
         EngineeringTaskState.ACCEPTED,
         EngineeringTaskState.REJECTED,
