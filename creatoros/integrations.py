@@ -217,7 +217,7 @@ INTEGRATIONS: list[dict[str, Any]] = [
         "env": ["CREATOROS_BRAVE_SEARCH_API_KEY"],
         "setup": "First planned internet-search adapter. Search results must be stored with canonical URLs and retrieval timestamps; page fetching requires a separate SSRF-safe service.",
         "docs": "https://api.search.brave.com/app/documentation/",
-        "status": "adapter_not_implemented",
+        "status": "credential_required",
     },
     {
         "id": "litellm_proxy",
