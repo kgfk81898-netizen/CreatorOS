@@ -290,3 +290,26 @@ image version or digest rather than deploying `:latest` in production.
 
 This is an architectural prerequisite, not a claim that the Docker host,
 sandbox, repository clone, or patch-export pipeline has already been deployed.
+
+
+## Sandbox orchestrator implementation status
+
+A first standalone implementation now exists under `sandbox_orchestrator/`:
+
+- `POST /runs` requires a bearer token, `approved: true`, and a 40-character immutable commit SHA.
+- It validates that the source is a public HTTPS GitHub repository, requires an Agent Server image pinned by digest, and rejects Docker's default `bridge`, `host`, and `none` network names.
+- It creates a fresh SDK `DockerWorkspace`, clones the repository at the requested commit, runs an OpenHands SDK conversation, exports a review patch, and closes the workspace.
+- The agent is given a bounded SDK run budget (USD 1.00) and 30-iteration ceiling.
+- The service has no GitHub write credential and does not push, create PRs, merge, or deploy.
+- A separate Python 3.12 CI job now tests the service's security gates, audits its isolated dependencies, and lints the service.
+
+This implementation is **not deployed and is not yet connected to the Render Workflow**. It is deliberately restricted to public repositories in this first slice. The service currently serializes runs only within one process; it must run as a single replica until persistent idempotency/run-state storage is added. A client timeout is an unknown outcome and must not be blindly retried.
+
+The SDK's `DockerWorkspace` API does not expose all the required CPU/memory/process quotas or network egress policy as simple constructor settings. Enforce those controls at the dedicated VM, Docker daemon, and firewall/proxy layers before exposing the endpoint. Do not treat a Docker container alone as a complete hostile-code security boundary. Docker daemon access is host-level privilege for the orchestrator; the Docker socket must never be mounted inside the agent container.
+
+Required next integration steps:
+1. Deploy the orchestrator on a dedicated Linux VM with Docker Engine, a custom egress-filtered network, persistent host storage, TLS, and firewall restrictions.
+2. Pin and test the exact Agent Server image digest and install the service's Python 3.12 dependencies.
+3. Add Render Workflow request fields and authenticated HTTPS dispatch to this orchestrator, including immutable commit SHA and durable idempotency.
+4. Add patch artifact retention and human-reviewed PR creation through a separate narrowly scoped GitHub App broker; never pass its token into the agent.
+5. Run end-to-end tests on a non-production test repository before enabling CreatorOS maintenance tasks.
