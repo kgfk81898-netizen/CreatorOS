@@ -24,9 +24,23 @@ class LiteLLMAgentProvider:
                 "Set CREATOROS_LITELLM_BASE_URL and CREATOROS_LITELLM_MODEL"
             )
         self.base_url = settings.litellm_base_url.rstrip("/")
-        self.model = settings.litellm_model.strip()
+        self.default_model = settings.litellm_model.strip()
         self.api_key = settings.litellm_api_key.strip()
         self.timeout = httpx.Timeout(settings.litellm_timeout_seconds, connect=15)
+
+    def _model_for_task(self, task_type: str) -> str:
+        task = task_type.lower()
+        if task in {"research"}:
+            return settings.litellm_model_research.strip() or self.default_model
+        if task in {"screenplay", "script_review"}:
+            return settings.litellm_model_writing.strip() or self.default_model
+        if task in {"visual_bible", "characters", "shot_planning", "storyboards", "animation_plan"}:
+            return settings.litellm_model_creative.strip() or self.default_model
+        if task in {"production_schedule", "development"}:
+            return settings.litellm_model_planning.strip() or self.default_model
+        if task in {"continuity_review", "final_qa"}:
+            return settings.litellm_model_review.strip() or self.default_model
+        return self.default_model
 
     def _endpoint(self) -> str:
         if self.base_url.endswith("/v1"):
@@ -43,8 +57,9 @@ class LiteLLMAgentProvider:
             "has been generated unless a media tool actually generated it. "
             "Label assumptions and write in Arabic unless English is requested."
         )
+        model = self._model_for_task(task_type)
         payload = {
-            "model": self.model,
+            "model": model,
             "temperature": 0.65,
             "response_format": {"type": "json_object"},
             "messages": [
@@ -81,7 +96,7 @@ class LiteLLMAgentProvider:
         usage = data.get("usage") or {}
         return {
             "provider": "litellm-gateway",
-            "model": self.model,
+            "model": model,
             "task_type": task_type,
             "status": "generated_for_human_review",
             "summary": result.get("summary", ""),
