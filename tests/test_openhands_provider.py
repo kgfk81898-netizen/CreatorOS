@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from creatoros.config import settings
-from creatoros.openhands_provider import OpenHandsError, run_maintenance_task
+from creatoros.openhands_provider import OpenHandsError, check_openhands, run_maintenance_task
 
 
 @pytest.mark.asyncio
@@ -52,3 +52,55 @@ async def test_openhands_submits_approved_task(monkeypatch):
     assert result["status"] == "completed"
     assert "tests passed" in result["result"]
     client.post.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_openhands_health_checks_configured_profile(monkeypatch):
+    monkeypatch.setattr(settings, "openhands_base_url", "https://agent.example.com")
+    monkeypatch.setattr(settings, "openhands_api_key", "test-key")
+    monkeypatch.setattr(settings, "openhands_model", "openhands_maintenance")
+    request = httpx.Request("GET", "https://agent.example.com/health")
+    health = httpx.Response(200, request=request)
+    models = httpx.Response(
+        200,
+        json={"data": [{"id": "openhands_maintenance"}]},
+        request=httpx.Request("GET", "https://agent.example.com/v1/models"),
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = False
+    client.get.side_effect = [health, models]
+
+    with patch("creatoros.openhands_provider.httpx.AsyncClient", return_value=client):
+        result = await check_openhands()
+
+    assert result == {
+        "provider": "openhands",
+        "status": "available",
+        "model": "openhands_maintenance",
+    }
+    assert client.get.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_openhands_health_fails_when_profile_is_missing(monkeypatch):
+    monkeypatch.setattr(settings, "openhands_base_url", "https://agent.example.com")
+    monkeypatch.setattr(settings, "openhands_api_key", "test-key")
+    monkeypatch.setattr(settings, "openhands_model", "openhands_maintenance")
+    health = httpx.Response(
+        200,
+        request=httpx.Request("GET", "https://agent.example.com/health"),
+    )
+    models = httpx.Response(
+        200,
+        json={"data": [{"id": "openhands_other"}]},
+        request=httpx.Request("GET", "https://agent.example.com/v1/models"),
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = False
+    client.get.side_effect = [health, models]
+
+    with patch("creatoros.openhands_provider.httpx.AsyncClient", return_value=client):
+        with pytest.raises(OpenHandsError, match="profile is not exposed"):
+            await check_openhands()
