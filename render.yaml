@@ -19,6 +19,8 @@ services:
           property: connectionString
       - key: CREATOROS_MEDIA_STORAGE_DIR
         value: /tmp/creatoros-media
+      - key: CREATOROS_RENDER_WORKFLOW_SLUG
+        value: creatoros-maintenance/creatoros_maintenance
 
   - type: workflow
     name: creatoros-maintenance
