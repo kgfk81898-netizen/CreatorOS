@@ -14,6 +14,12 @@ services:
       - key: CREATOROS_API_KEY
         generateValue: true
       - key: CREATOROS_DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: creatoros-db
+          property: connectionString
       - key: CREATOROS_MEDIA_STORAGE_DIR
         value: /tmp/creatoros-media
+
+databases:
+  - name: creatoros-db
+    plan: free
