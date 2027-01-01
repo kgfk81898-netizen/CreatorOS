@@ -10,4 +10,10 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.11
       - key: CREATOROS_ENVIRONMENT
-        value: testing
+        value: production
+      - key: CREATOROS_API_KEY
+        generateValue: true
+      - key: CREATOROS_DATABASE_URL
+        sync: false
+      - key: CREATOROS_MEDIA_STORAGE_DIR
+        value: /tmp/creatoros-media
