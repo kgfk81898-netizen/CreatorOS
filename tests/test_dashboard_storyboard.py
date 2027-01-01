@@ -39,3 +39,10 @@ def test_storyboard_api_returns_provider_state_needed_by_the_ui():
         "estimated_cost_usd",
     ):
         assert f'"{field}": s.{field}' in api_source
+
+
+def test_provider_result_is_rendered_and_media_links_are_detected():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert "View provider output / generated media" in html
+    assert "Open generated media" in html
+    assert "result.result" in html
