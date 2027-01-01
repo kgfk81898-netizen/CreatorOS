@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     litellm_model_creative: str = ""
     litellm_model_planning: str = ""
     litellm_model_review: str = ""
+    litellm_model_visual: str = ""
+    litellm_model_environment: str = ""
+    litellm_model_animation: str = ""
+    litellm_model_audio: str = ""
     litellm_timeout_seconds: int = 180
     elevenlabs_model_id: str = "eleven_multilingual_v2"
     # Local agent inference: no provider API key or paid cloud account required.
