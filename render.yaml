@@ -11,3 +11,10 @@ services:
         value: 3.11.11
       - key: CREATOROS_ENVIRONMENT
         value: testing
+
+  - type: workflow
+    name: creatoros-maintenance
+    runtime: python
+    rootDir: maintenance_workflows
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
