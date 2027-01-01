@@ -1,6 +1,6 @@
 import pytest
 
-from maintenance_workflows.main import _agent_request
+from maintenance_workflows.main import _agent_request, _sandbox_request
 
 
 def test_workflow_agent_requires_approval():
@@ -58,3 +58,47 @@ def test_workflow_accepts_v1_base_url_and_returns_conversation_id(monkeypatch):
 
     assert result["result"] == "Review complete"
     assert result["conversation_id"] == "conversation-456"
+
+
+def test_sandbox_request_requires_approval():
+    with pytest.raises(ValueError, match="explicit approval"):
+        _sandbox_request("Review repository", False, "a" * 40, "request-123")
+
+
+def test_sandbox_request_requires_immutable_commit():
+    with pytest.raises(ValueError, match="immutable Git commit SHA"):
+        _sandbox_request("Review repository", True, "main", "request-123")
+
+
+def test_sandbox_request_posts_to_authenticated_orchestrator(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("CREATOROS_SANDBOX_ORCHESTRATOR_URL", "https://sandbox.example.com")
+    monkeypatch.setenv("CREATOROS_SANDBOX_ORCHESTRATOR_API_KEY", "sandbox-secret")
+    response = httpx.Response(
+        200,
+        json={"status": "completed", "patch": "diff", "pushed": False},
+        request=httpx.Request("POST", "https://sandbox.example.com/runs"),
+    )
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs["follow_redirects"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, **kwargs):
+            assert url == "https://sandbox.example.com/runs"
+            assert kwargs["headers"]["Authorization"] == "Bearer sandbox-secret"
+            assert kwargs["json"]["commit_sha"] == "a" * 40
+            assert kwargs["json"]["request_id"] == "request-123"
+            return response
+
+    monkeypatch.setattr("maintenance_workflows.main.httpx.Client", FakeClient)
+    result = _sandbox_request("Review repository", True, "a" * 40, "request-123")
+    assert result["patch"] == "diff"
+    assert result["pushed"] is False
