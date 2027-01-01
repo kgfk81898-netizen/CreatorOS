@@ -1280,3 +1280,79 @@ async def list_project_assets(project_id: str):
              "metadata": row.metadata_json, "created_at": row.created_at}
             for row in rows
         ]}
+
+
+class MeshyArchiveRequest(BaseModel):
+    format: str = Field(default="glb", pattern="^(glb|fbx|obj|usdz)$")
+    label: str = Field(default="Meshy generated asset", min_length=1, max_length=240)
+    license: str | None = Field(default=None, max_length=500)
+    shot_id: str | None = Field(default=None, max_length=36)
+    approved: bool = False
+
+
+@app.post("/projects/{project_id}/assets/archive/meshy/{task_id}", status_code=201)
+async def archive_meshy_asset(project_id: str, task_id: str, payload: MeshyArchiveRequest,
+                              x_creatoros_key: str | None = Header(default=None)):
+    """Fetch a completed Meshy task, safely archive one selected model, and register it."""
+    _check_mcp_api_key(x_creatoros_key)
+    if not payload.approved:
+        raise HTTPException(409, "Explicit approval is required to import this provider asset")
+    from pathlib import Path
+    from creatoros.meshy_provider import MeshyError, get_meshy_task
+    from creatoros.asset_registry import download_provider_asset, inspect_project_asset
+    from creatoros.media_pipeline import MediaIngestError
+
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = None
+        if payload.shot_id:
+            shot = await session.get(Shot, payload.shot_id)
+            scene = await session.get(Scene, shot.scene_id) if shot else None
+            if not shot or not scene or scene.project_id != project_id:
+                raise HTTPException(404, "Shot not found in this project")
+        try:
+            result = await get_meshy_task(task_id)
+            task = result.get("task") or {}
+            status = str(task.get("status", "")).upper()
+            if status != "SUCCEEDED":
+                raise HTTPException(409, f"Meshy task is not complete: {status or 'unknown'}")
+            model_urls = task.get("model_urls") or {}
+            source_url = model_urls.get(payload.format) if isinstance(model_urls, dict) else None
+            if not source_url:
+                raise HTTPException(404, f"Meshy task has no {payload.format} output")
+            root = Path(settings.media_storage_dir).resolve()
+            relative_path = f"generated/meshy-{task_id}.{payload.format}"
+            destination = root / project_id / relative_path
+            info = await download_provider_asset(
+                source_url, "meshy", destination, settings.media_max_bytes
+            )
+            checked = inspect_project_asset(
+                relative_path, root, project_id, settings.media_max_bytes
+            )
+            asset_id = str(uuid4())
+            metadata = {
+                "provider": "meshy", "task_id": task_id,
+                "source_url": source_url, "license": payload.license,
+                "storage": "local_project_media",
+                "filename": checked["filename"], "extension": checked["extension"],
+                "content_type": checked["content_type"],
+                "size_bytes": checked["size_bytes"], "sha256": checked["sha256"],
+            }
+            row = ReferenceAsset(
+                id=asset_id, project_id=project_id, kind="model",
+                label=payload.label, uri=info["uri"],
+                approved=False, metadata_json=metadata,
+            )
+            session.add(row)
+            if shot:
+                shot.reference_asset_ids = list(shot.reference_asset_ids or []) + [asset_id]
+            await session.commit()
+            return {"id": asset_id, "project_id": project_id,
+                    "shot_id": payload.shot_id, "status": "archived",
+                    "label": row.label, "uri": row.uri, "metadata": metadata}
+        except HTTPException:
+            raise
+        except (MeshyError, MediaIngestError) as exc:
+            raise HTTPException(502, str(exc))
