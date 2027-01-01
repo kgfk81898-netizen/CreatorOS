@@ -122,47 +122,16 @@ Separate the maintenance system from film-production agents:
 
 ## OpenHands adapter added in the maintenance branch
 
-The branch now includes an authenticated OpenHands Agent Server adapter:
+The backend retains an authenticated diagnostic endpoint:
 
 - `GET /maintenance/openhands/health` performs a read-only liveness check and verifies the configured `openhands_<profile>` appears in the Agent Server's `/v1/models` response.
-- `POST /maintenance/openhands/dispatch` starts an approved durable Render Workflow run.
-- `GET /maintenance/openhands/runs/{run_id}` returns authenticated run status, result, and failure details.
-- Both routes require the existing `X-CreatorOS-Key` application header.
-- Task execution requires `approved: true`, a configured backend API key,
-  an HTTPS endpoint (HTTP only for localhost), and an OpenHands profile name
-  such as `openhands_maintenance`.
-- Requests are not automatically retried after timeouts because the remote
-  agent may still be running.
-- The adapter asks the agent to work only in its assigned isolated workspace
-  and prohibits deployments, merges, production credentials, and paid calls.
+- `POST /maintenance/openhands/dispatch` starts an approved durable Render Workflow run and requires an immutable 40-character commit SHA plus a request ID.
+- `GET /maintenance/openhands/runs/{run_id}` returns authenticated Render run status and the final patch result.
+- All three routes require the existing `X-CreatorOS-Key` application header.
 
-Required backend environment settings:
+The production dispatch path no longer sends maintenance tasks directly to the OpenAI-compatible Agent Server endpoint. The Render Workflow calls the separate SDK orchestrator at `CREATOROS_SANDBOX_ORCHESTRATOR_URL`; that service creates a fresh `DockerWorkspace`, clones the configured public repository at the requested commit, runs the SDK agent, and returns a review patch.
 
-- `CREATOROS_OPENHANDS_BASE_URL`
-- `CREATOROS_OPENHANDS_API_KEY`
-- `CREATOROS_OPENHANDS_MODEL` (must match a configured OpenHands profile)
-
-This is an integration adapter, not a deployed agent runtime. It will return
-a configuration/connection error until a separately hosted and secured
-OpenHands Agent Server has been provisioned and a model profile configured.
-Do not expose the Agent Server publicly without authentication, TLS, firewall
-restrictions, and Docker-isolated per-task workspaces.
-
-The OpenHands OpenAI-compatible gateway requires an LLM profile to be created
-on the Agent Server before dispatch. The configured model ID must be
-`openhands_<profile_name>` and must appear in `GET /v1/models`. The
-`CREATOROS_OPENHANDS_API_KEY` is the Agent Server **session API key** used
-for bearer authentication; it is not the LLM provider API key. The model
-provider credential belongs inside the Agent Server's protected LLM profile.
-Configure `OH_SESSION_API_KEYS_0` and a stable `OH_SECRET_KEY` on the Agent
-Server; without session keys the native server remains unauthenticated.
-
-The Chat Completions response may include
-`X-OpenHands-ServerConversation-ID`. CreatorOS preserves it as
-`conversation_id` in the completed workflow result for trace correlation and
-possible follow-up work. The Agent Server's own conversation persistence
-policy still applies; the OpenAI Responses `store: false` flag would not
-disable that underlying persistence.
+The legacy `CREATOROS_OPENHANDS_BASE_URL`, `CREATOROS_OPENHANDS_API_KEY`, and `CREATOROS_OPENHANDS_MODEL` settings on the web service are used only by the diagnostic health endpoint. They are not the credentials used by the new DockerWorkspace execution path. The orchestrator receives its LLM model key directly on the dedicated VM and does not pass a GitHub write token or production credentials into the agent container.
 
 
 ## Durable execution through Render Workflows
@@ -182,9 +151,16 @@ flows; each task runs on its own provisioned instance.
 
 On the Render Workflow service:
 
-- `CREATOROS_OPENHANDS_BASE_URL` — HTTPS URL of the secured OpenHands Agent Server. Either the server root or the OpenAI-compatible base URL ending in `/v1` is accepted; CreatorOS normalizes the suffix.
-- `CREATOROS_OPENHANDS_API_KEY` — session key for that server.
-- `CREATOROS_OPENHANDS_MODEL` — configured profile, e.g. `openhands_maintenance`.
+- `CREATOROS_SANDBOX_ORCHESTRATOR_URL` — HTTPS URL of the dedicated DockerWorkspace orchestrator.
+- `CREATOROS_SANDBOX_ORCHESTRATOR_API_KEY` — bearer token for that service.
+
+On the separate orchestrator VM:
+
+- `CREATOROS_SANDBOX_REPOSITORY` — public HTTPS GitHub .git URL.
+- `CREATOROS_OPENHANDS_IMAGE` — tested Agent Server image pinned by SHA-256 digest.
+- `CREATOROS_DOCKER_NETWORK` — custom Docker network protected by VM firewall/egress controls.
+- `CREATOROS_LLM_MODEL` and `CREATOROS_LLM_API_KEY` — model provider configuration.
+- `CREATOROS_SANDBOX_API_KEY` — same bearer secret configured on the Render Workflow service.
 
 On the CreatorOS web service:
 
@@ -207,9 +183,10 @@ plan before approving it. Render Workflows bill for compute while runs execute
 and temporary retention of run inputs/outputs; the Flex plan has no idle
 compute charge, but runs and retained data are not free.
 
-The OpenHands Agent Server itself still needs a separately secured deployment
-with Docker-isolated workspaces. Do not set the CreatorOS dispatch variables
-until that endpoint is reachable and its model profile is configured.
+The sandbox orchestrator itself still needs to be deployed on a dedicated
+Docker host/VM and tested end-to-end. Do not set the Render dispatch variables
+until that endpoint is reachable over HTTPS and its Docker/network controls
+have been verified.
 
 
 ## Branch and PR layout
@@ -234,14 +211,14 @@ Actions artifact for 14 days.
 
 ## Remaining runtime integration gap
 
-The OpenHands adapter currently sends a task to the configured agent profile
-and returns the final text response. It does not yet transfer a repository
-checkout, apply a patch to CreatorOS, push a branch, or open a pull request.
-Before calling this an autonomous code-repair loop, provision a secured
-OpenHands workspace with the intended repository mounted/cloned and a narrowly
-scoped GitHub App/MCP integration that can create branches and pull requests
-but cannot merge or deploy. Keep production credentials outside the agent
-workspace. Require CI and human review before any merge.
+The SDK orchestrator now clones a repository checkout and exports a patch, but
+it does not push a branch or open a pull request. Request de-duplication is
+currently process-local, not durable across restarts; use one replica and do
+not blindly retry timeouts. Before enabling routine maintenance, add durable
+run-state/idempotency storage, patch artifact retention, and a separate
+GitHub App broker that can create a review branch/PR without merge or deploy
+permissions. Keep the GitHub token outside the agent container. Require CI
+and human review before any merge.
 
 
 ## DockerWorkspace integration — deployment decision
