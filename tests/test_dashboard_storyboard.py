@@ -1,0 +1,29 @@
+from pathlib import Path
+
+
+DASHBOARD = Path(__file__).resolve().parents[1] / "static" / "index.html"
+
+
+def test_storyboard_uses_existing_scene_and_shot_api_routes():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert "/scenes" in html
+    assert "/shots" in html
+    assert "sceneForm" in html
+    assert "shot-form" in html
+    assert "name=\"number\"" in html
+    assert "name=\"target_seconds\"" in html
+
+
+def test_paid_shot_generation_requires_cost_approval_and_confirmation():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert "/approve-generation" in html
+    assert "/generate" in html
+    assert "estimated_cost_usd" in html
+    assert "This may incur the approved cost." in html
+
+
+def test_existing_provider_jobs_are_polled_instead_of_resubmitted():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert "/generation" in html
+    assert "Check generation" in html
+    assert "shot.provider_job_id" in html
