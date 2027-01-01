@@ -124,7 +124,7 @@ Separate the maintenance system from film-production agents:
 
 The branch now includes an authenticated OpenHands Agent Server adapter:
 
-- `GET /maintenance/openhands/health` performs a read-only liveness check.
+- `GET /maintenance/openhands/health` performs a read-only liveness check and verifies the configured `openhands_<profile>` appears in the Agent Server's `/v1/models` response.
 - `POST /maintenance/openhands/dispatch` starts an approved durable Render Workflow run.
 - `GET /maintenance/openhands/runs/{run_id}` returns authenticated run status, result, and failure details.
 - Both routes require the existing `X-CreatorOS-Key` application header.
@@ -166,7 +166,7 @@ flows; each task runs on its own provisioned instance.
 
 On the Render Workflow service:
 
-- `CREATOROS_OPENHANDS_BASE_URL` — HTTPS URL of the secured OpenHands Agent Server.
+- `CREATOROS_OPENHANDS_BASE_URL` — HTTPS origin of the secured OpenHands Agent Server (without the `/v1` suffix).
 - `CREATOROS_OPENHANDS_API_KEY` — session key for that server.
 - `CREATOROS_OPENHANDS_MODEL` — configured profile, e.g. `openhands_maintenance`.
 
