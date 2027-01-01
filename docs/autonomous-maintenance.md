@@ -242,3 +242,51 @@ OpenHands workspace with the intended repository mounted/cloned and a narrowly
 scoped GitHub App/MCP integration that can create branches and pull requests
 but cannot merge or deploy. Keep production credentials outside the agent
 workspace. Require CI and human review before any merge.
+
+
+## DockerWorkspace integration — deployment decision
+
+The official OpenHands Docker Sandbox example uses the Python SDK's
+`DockerWorkspace` context manager. The SDK process that creates the workspace
+must have access to a Docker daemon; it starts the pre-built
+`ghcr.io/openhands/agent-server:latest-python` container, waits for it, then
+creates a `RemoteConversation` against that container. Closing the context
+stops and removes the container.
+
+This is **not the same deployment topology** as pointing CreatorOS at an
+arbitrary long-running Agent Server URL. The current Render Workflow task
+calls the OpenAI-compatible endpoint; it does not create or verify a
+`DockerWorkspace`, mount a repository, or prove that the remote server is
+isolated. A system prompt asking the agent to use an isolated workspace is not
+a security boundary.
+
+Therefore do not enable autonomous repository modification on the current
+integration until the runtime is changed to one of these verified patterns:
+
+1. **Dedicated Docker host / VM (recommended for self-hosting):** run a small
+   authenticated OpenHands SDK orchestrator on a dedicated VM with Docker
+   Engine. For every approved job it creates a fresh `DockerWorkspace` using
+   a pinned agent-server image digest, checks the workspace, clones only the
+   target repository into that disposable workspace, runs the agent, exports
+   a patch and test report, then destroys the container. The Render Workflow
+   calls this orchestrator over authenticated HTTPS. The Docker host must not
+   mount production secrets or the host Docker socket into the agent
+   container; use resource limits, restricted egress, non-root execution,
+   and explicit repository credentials scoped to one branch.
+2. **Managed sandbox backend:** use a supported managed OpenHands sandbox
+   service (or another isolated per-task execution backend) and verify its
+   sandbox lifecycle and repository integration before enabling write
+   operations.
+
+Do not attempt to run nested Docker from the existing Render Python Workflow
+service unless the selected Render runtime explicitly supports a secured
+Docker daemon connection. The current Blueprint does not configure one.
+
+For the SDK-managed Docker path, use the documented `DockerWorkspace` plus
+`Conversation` / `RemoteConversation` pattern. The pre-built image includes
+the Agent Server and execution tools. Do not assume it includes VS Code, VNC,
+or editor ports; those are optional image/deployment features. Pin a tested
+image version or digest rather than deploying `:latest` in production.
+
+This is an architectural prerequisite, not a claim that the Docker host,
+sandbox, repository clone, or patch-export pipeline has already been deployed.
