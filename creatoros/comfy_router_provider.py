@@ -31,7 +31,8 @@ def _headers(idempotency_key: str | None = None) -> dict[str, str]:
 
 
 def _model_path(model_id: str) -> str:
-    if not MODEL_ID.fullmatch(model_id):
+    if (not isinstance(model_id, str) or not MODEL_ID.fullmatch(model_id)
+            or any(part in {".", ".."} for part in model_id.split("/"))):
         raise ComfyRouterError("Model ID must use provider/model format from the Comfy Router catalog")
     provider, model = model_id.split("/", 1)
     return f"{BASE}/models/{provider}/{model}"
