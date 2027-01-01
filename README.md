@@ -489,10 +489,10 @@ The Render Blueprint is configured as a protected preview, not a production medi
 
 Required setup:
 1. Connect this GitHub repository to Render and create the Blueprint from render.yaml.
-2. Provide CREATOROS_DATABASE_URL using a persistent PostgreSQL provider. Standard postgres:// and postgresql:// URLs are converted to the asyncpg SQLAlchemy driver.
+2. The Blueprint provisions a free Render Postgres database and wires its connection string automatically. Its free database expires after 30 days; upgrade it before expiry to retain data. Standard postgres:// and postgresql:// URLs are converted to the asyncpg SQLAlchemy driver.
 3. Render generates CREATOROS_API_KEY for the owner. Keep it private; enter it in Tool Library → CreatorOS admin API key. The browser keeps it in memory only.
 4. Keep provider credentials out of the repository and configure them only as Render environment secrets after selecting providers.
 
 Production/staging API routes require X-CreatorOS-Key. Only the dashboard shell, static files and health endpoint are public. Development mode remains unauthenticated for local testing; never deploy with CREATOROS_ENVIRONMENT=development.
 
-Free-tier limitations: Render free web services can sleep when idle and restart. The configured /tmp/creatoros-media directory is ephemeral, so generated/imported media is not durable across restarts or deploys. This Blueprint does not provision a database or object storage and does not authorize paid provider calls. A persistent media store (S3-compatible object storage) and durable worker/queue are required before enabling regular paid media production.
+Free-tier limitations: Render free web services sleep after 15 minutes without inbound traffic and take about a minute to wake. The included free Postgres database expires after 30 days and must be upgraded before expiry to retain data. The configured /tmp/creatoros-media directory is ephemeral, so generated/imported media is not durable across restarts or deploys. The Blueprint does not provision object storage or authorize paid provider calls. A durable media store (S3-compatible object storage) and durable worker/queue are required before enabling regular paid media production.
