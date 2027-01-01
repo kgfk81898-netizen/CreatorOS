@@ -351,3 +351,34 @@ not create an SSRF download surface. It also does not yet automate downloading
 Meshy/ComfyUI outputs; provider-specific secure download adapters are the next
 step. A registered file is local to the backend host, not replicated cloud
 storage. Back up the media directory together with the database.
+
+
+### Import completed Meshy models
+
+A completed Meshy task can now be archived directly into a CreatorOS project:
+
+`POST /projects/{project_id}/assets/archive/meshy/{task_id}`
+
+Send the authenticated `X-CreatorOS-Key` header and a body such as:
+
+```json
+{
+  "format": "glb",
+  "label": "Hero character model",
+  "license": "Record the license granted by the provider",
+  "shot_id": "optional-shot-id",
+  "approved": true
+}
+```
+
+The route checks that the Meshy task succeeded, selects the requested output
+format, downloads only from HTTPS Meshy-owned hostnames without following
+redirects, enforces the configured size limit, calculates SHA-256, stores the
+file under the project media directory and creates a project asset record.
+Signed URL query strings are stripped from stored provenance metadata.
+
+This route imports an existing completed task; it does not submit a new
+generation or incur a generation charge. The user must still explicitly
+approve the import. If a provider changes its output CDN to a hostname outside
+the current allowlist, the import is rejected until that host is reviewed and
+added deliberately.
