@@ -259,5 +259,5 @@ def test_openhands_runtime_uses_disposable_workspace_and_exports_patch(monkeypat
     assert calls["workspace_kwargs"]["network"] == config["network"]
     assert calls["workspace_kwargs"]["volumes"] == []
     assert calls["workspace_kwargs"]["forward_env"] == []
-    assert "git checkout --detach FETCH_HEAD" in calls["commands"][0]
+    assert "checkout --detach FETCH_HEAD" in calls["commands"][0]
     assert payload.commit_sha in calls["sent"]
