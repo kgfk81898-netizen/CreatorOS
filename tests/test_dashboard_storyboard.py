@@ -27,3 +27,15 @@ def test_existing_provider_jobs_are_polled_instead_of_resubmitted():
     assert "/generation" in html
     assert "Check generation" in html
     assert "shot.provider_job_id" in html
+
+
+def test_storyboard_api_returns_provider_state_needed_by_the_ui():
+    api_source = (DASHBOARD.parents[0].parent / "creatoros" / "main.py").read_text(encoding="utf-8")
+    for field in (
+        "provider_job_id",
+        "provider_name",
+        "provider_error",
+        "generation_approved",
+        "estimated_cost_usd",
+    ):
+        assert f'"{field}": s.{field}' in api_source
