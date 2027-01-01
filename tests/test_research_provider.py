@@ -98,6 +98,7 @@ async def test_research_endpoint_requires_api_key_and_returns_search_pack(monkey
     from creatoros.research_provider import BraveSearchProvider
 
     monkeypatch.setattr(main.settings, "api_key", "test-api-key")
+    monkeypatch.setattr(research_provider.settings, "brave_search_api_key", "test-brave-key")
 
     async def fake_search(self, query, **kwargs):
         return {
