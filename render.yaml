@@ -27,6 +27,7 @@ databases:
   - type: workflow
     name: creatoros-maintenance
     runtime: python
+    region: oregon
     rootDir: maintenance_workflows
     buildCommand: pip install -r requirements.txt
     startCommand: python main.py
