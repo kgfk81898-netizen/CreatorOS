@@ -446,3 +446,18 @@ retrieval time. It is search metadata only: it does not fetch or verify full pag
 content. A separate SSRF-safe page retrieval and source-verification service is
 required before research packs can claim full-page evidence. Keep the Brave key
 server-side; Brave requires it in the `X-Subscription-Token` header.
+
+## Multi-model gateway
+
+CreatorOS can now route specialist workflow tasks through an optional
+OpenAI-compatible LiteLLM Proxy. Configure `CREATOROS_LITELLM_BASE_URL`,
+`CREATOROS_LITELLM_MODEL`, and optionally `CREATOROS_LITELLM_API_KEY`.
+When both the gateway URL and model are set, the workflow runner selects
+LiteLLM first; otherwise it selects configured Ollama, then deterministic mock
+mode. Generated outputs remain drafts for human review.
+
+Authenticated `GET /ai/models` reports configured runtimes and the runner's
+selection policy. It deliberately reports `configuration_only`: it does not
+claim the gateway or local model is reachable until a separate health check is
+implemented. LiteLLM must be deployed and configured independently; CreatorOS
+does not provision provider accounts, API credits, or subscriptions.
