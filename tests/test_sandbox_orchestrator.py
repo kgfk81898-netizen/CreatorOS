@@ -87,3 +87,21 @@ def test_run_returns_review_patch_without_pushing(monkeypatch):
     assert result["status"] == "completed"
     assert result["pushed"] is False
     assert result["pull_request_created"] is False
+
+
+def test_run_rejects_duplicate_request_id(monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setattr(
+        "sandbox_orchestrator.main._run_openhands",
+        lambda payload, config: {"status": "completed", "pushed": False},
+    )
+    payload = RunRequest(
+        prompt="Inspect one issue",
+        approved=True,
+        commit_sha="c" * 40,
+        request_id="request-test-duplicate",
+    )
+    create_run(payload, "Bearer test-service-key")
+    with pytest.raises(HTTPException) as exc:
+        create_run(payload, "Bearer test-service-key")
+    assert exc.value.status_code == 409
