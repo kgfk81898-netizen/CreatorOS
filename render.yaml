@@ -20,6 +20,14 @@ services:
       - key: CREATOROS_MEDIA_STORAGE_DIR
         value: /tmp/creatoros-media
 
+  - type: workflow
+    name: creatoros-maintenance
+    runtime: python
+    region: oregon
+    rootDir: maintenance_workflows
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+
 databases:
   - name: creatoros-db
     plan: free
