@@ -212,9 +212,10 @@ Actions artifact for 14 days.
 ## Remaining runtime integration gap
 
 The SDK orchestrator now clones a repository checkout and exports a patch, but
-it does not push a branch or open a pull request. Request de-duplication is
-currently process-local, not durable across restarts; use one replica and do
-not blindly retry timeouts. Before enabling routine maintenance, add durable
+it does not push a branch or open a pull request. Request de-duplication and run-state storage now persist in SQLite across
+restarts; the Render Workflow checks saved state after a client timeout. The
+in-process lock is still single-replica only, and a run left in running after
+a host crash requires manual inspection. Before enabling routine maintenance, add durable
 run-state/idempotency storage, patch artifact retention, and a separate
 GitHub App broker that can create a review branch/PR without merge or deploy
 permissions. Keep the GitHub token outside the agent container. Require CI
