@@ -49,9 +49,9 @@ jobs:
           AUDIT_EXIT=$?
           ruff check . --output-format json > ruff-results.json 2> ruff.stderr
           RUFF_EXIT=$?
-          printf '%s\\n' "$TEST_EXIT" > pytest.exit
-          printf '%s\\n' "$AUDIT_EXIT" > audit.exit
-          printf '%s\\n' "$RUFF_EXIT" > ruff.exit
+          echo "$TEST_EXIT" > pytest.exit
+          echo "$AUDIT_EXIT" > audit.exit
+          echo "$RUFF_EXIT" > ruff.exit
           python scripts/maintenance_report.py >> "$GITHUB_STEP_SUMMARY"
           if [ "$TEST_EXIT" -ne 0 ]; then exit "$TEST_EXIT"; fi
 
