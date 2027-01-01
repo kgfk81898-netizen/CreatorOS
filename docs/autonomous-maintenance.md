@@ -126,6 +126,7 @@ The branch now includes an authenticated OpenHands Agent Server adapter:
 
 - `GET /maintenance/openhands/health` performs a read-only liveness check.
 - `POST /maintenance/openhands/dispatch` starts an approved durable Render Workflow run.
+- `GET /maintenance/openhands/runs/{run_id}` returns authenticated run status, result, and failure details.
 - Both routes require the existing `X-CreatorOS-Key` application header.
 - Task execution requires `approved: true`, a configured backend API key,
   an HTTPS endpoint (HTTP only for localhost), and an OpenHands profile name
@@ -177,7 +178,8 @@ On the CreatorOS web service:
 The API route `POST /maintenance/openhands/dispatch` requires the existing
 CreatorOS API key, `approved: true`, and a caller-provided `request_id` used
 as Render's idempotency key. It returns the Render run ID instead of waiting
-for the agent to finish.
+for the agent to finish. Poll `GET /maintenance/openhands/runs/{run_id}` to
+retrieve the current state and final result.
 
 ### Deployment and cost boundary
 
@@ -212,3 +214,15 @@ vulnerabilities across 64 audited packages. Ruff reported 96 findings across
 the full existing repository; the newly added OpenHands provider, workflow,
 and related tests had no Ruff findings. The report is retained as a GitHub
 Actions artifact for 14 days.
+
+
+## Remaining runtime integration gap
+
+The OpenHands adapter currently sends a task to the configured agent profile
+and returns the final text response. It does not yet transfer a repository
+checkout, apply a patch to CreatorOS, push a branch, or open a pull request.
+Before calling this an autonomous code-repair loop, provision a secured
+OpenHands workspace with the intended repository mounted/cloned and a narrowly
+scoped GitHub App/MCP integration that can create branches and pull requests
+but cannot merge or deploy. Keep production credentials outside the agent
+workspace. Require CI and human review before any merge.
