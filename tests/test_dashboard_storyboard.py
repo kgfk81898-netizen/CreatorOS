@@ -46,3 +46,19 @@ def test_provider_result_is_rendered_and_media_links_are_detected():
     assert "View provider output / generated media" in html
     assert "Open generated media" in html
     assert "result.result" in html
+
+
+def test_character_continuity_manager_uses_project_character_api():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert 'id="characterForm"' in html
+    assert 'id="characterList"' in html
+    assert "/characters" in html
+    assert "canonical_appearance" in html
+    assert "wardrobe_rules" in html
+
+
+def test_shot_creation_submits_selected_character_ids():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert "character_ids=formData.getAll('character_ids')" in html
+    assert "characterSelect.multiple=true" in html
+    assert "data.character_ids=formData.getAll('character_ids')" in html
