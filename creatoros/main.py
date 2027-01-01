@@ -426,6 +426,7 @@ class OpenHandsDispatchRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     approved: bool = False
     request_id: str = Field(min_length=8, max_length=120)
+    commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
 
 
 @app.get("/maintenance/openhands/health")
@@ -450,7 +451,7 @@ async def openhands_dispatch(payload: OpenHandsDispatchRequest, x_creatoros_key:
         client = RenderAsync(token=settings.render_api_key)
         run = await client.workflows.start_flow(
             settings.render_workflow_slug,
-            {"prompt": payload.prompt, "approved": True},
+            {"prompt": payload.prompt, "approved": True, "commit_sha": payload.commit_sha, "request_id": payload.request_id},
             idempotency_key=payload.request_id,
         )
         return {"provider": "render_workflows", "status": getattr(run.status, "value", str(run.status)), "run_id": run.id}
