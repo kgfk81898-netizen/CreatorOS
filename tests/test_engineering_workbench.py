@@ -51,6 +51,7 @@ def test_task_contract_requires_scope_and_acceptance_criteria():
     errors = validate_task(invalid)
     assert "non-empty acceptance criteria are required" in errors
     assert "at least one allowed repository path is required" in errors
+    assert "explicit prohibited actions are required" in validate_task(task(prohibited_actions=()))
 
 
 def test_router_never_selects_disabled_or_unverified_tools():
@@ -73,9 +74,12 @@ def test_router_enforces_task_type_risk_isolation_and_budget():
         tool(tool_id="unsafe", isolated_workspace=False),
         tool(tool_id="over-budget", max_task_cost_usd=1.0),
         tool(tool_id="too-risky", max_risk=TaskRisk.LOW),
+        tool(tool_id="unknown-budget", max_task_cost_usd=5.0),
     )
     decision = select_tool(task(), candidates)
     assert decision.selected_tool_id is None
+    assert select_tool(task(risk=TaskRisk.LOW), (tool(isolated_workspace=False),)).selected_tool_id is None
+    assert select_tool(task(estimated_cost_usd=None), (tool(),)).selected_tool_id is None
 
 
 def test_critical_tasks_require_explicit_critical_capability():
@@ -92,6 +96,7 @@ def test_critical_tasks_require_explicit_critical_capability():
         (EngineeringTaskState.ASSIGNED, True),
         (EngineeringTaskState.BLOCKED, True),
         (EngineeringTaskState.RUNNING, False),
+        (EngineeringTaskState.REVIEW, False),
         (EngineeringTaskState.OUTCOME_UNKNOWN, False),
         (EngineeringTaskState.ACCEPTED, False),
         (EngineeringTaskState.REJECTED, False),
