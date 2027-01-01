@@ -82,6 +82,13 @@ async def ai_models(x_creatoros_key: str | None = Header(default=None)):
             "id": "litellm",
             "provider": "LiteLLM",
             "model": settings.litellm_model or None,
+            "task_model_aliases": {
+                "research": settings.litellm_model_research or None,
+                "writing": settings.litellm_model_writing or None,
+                "creative": settings.litellm_model_creative or None,
+                "planning": settings.litellm_model_planning or None,
+                "review": settings.litellm_model_review or None,
+            },
             "configured": bool(settings.litellm_base_url.strip() and settings.litellm_model.strip()),
             "credential_configured": bool(settings.litellm_api_key.strip()),
             "capabilities": ["text_generation", "structured_json", "multi_provider_gateway"],
