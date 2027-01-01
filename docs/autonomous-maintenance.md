@@ -230,15 +230,18 @@ must have access to a Docker daemon; it starts the pre-built
 creates a `RemoteConversation` against that container. Closing the context
 stops and removes the container.
 
-This is **not the same deployment topology** as pointing CreatorOS at an
-arbitrary long-running Agent Server URL. The current Render Workflow task
-calls the OpenAI-compatible endpoint; it does not create or verify a
-`DockerWorkspace`, mount a repository, or prove that the remote server is
-isolated. A system prompt asking the agent to use an isolated workspace is not
-a security boundary.
+The Render Workflow now calls the separate SDK orchestrator rather
+than an arbitrary long-running Agent Server URL. The orchestrator creates the
+documented DockerWorkspace, clones the repository at an immutable commit,
+runs the agent, and exports a patch before the disposable workspace is cleaned
+up. This improves the execution boundary, but Docker alone is not a complete
+hostile-code boundary: the dedicated VM, Docker daemon, resource quotas,
+firewall, and egress proxy must be hardened and verified before exposing the
+service.
 
-Therefore do not enable autonomous repository modification on the current
-integration until the runtime is changed to one of these verified patterns:
+The orchestrator is code-only at this stage and is not deployed. Do not enable
+real maintenance dispatch until its host controls and end-to-end behavior are
+verified. The two viable deployment patterns remain:
 
 1. **Dedicated Docker host / VM (recommended for self-hosting):** run a small
    authenticated OpenHands SDK orchestrator on a dedicated VM with Docker
