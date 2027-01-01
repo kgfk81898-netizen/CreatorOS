@@ -1,3 +1,6 @@
+import tempfile
+import uuid
+
 import pytest
 from fastapi import HTTPException
 
@@ -6,10 +9,15 @@ from sandbox_orchestrator.main import (
     _configuration,
     _check_auth,
     create_run,
+    get_run,
 )
 
 
 def configure(monkeypatch, **overrides):
+    monkeypatch.setenv(
+        "CREATOROS_SANDBOX_STATE_DB",
+        tempfile.gettempdir() + "/creatoros-test-" + uuid.uuid4().hex + ".sqlite3",
+    )
     values = {
         "CREATOROS_SANDBOX_REPOSITORY": "https://github.com/kgfk81898-netizen/CreatorOS.git",
         "CREATOROS_OPENHANDS_IMAGE": "ghcr.io/openhands/agent-server:test@sha256:" + "a" * 64,
@@ -105,3 +113,51 @@ def test_run_rejects_duplicate_request_id(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         create_run(payload, "Bearer test-service-key")
     assert exc.value.status_code == 409
+
+
+def test_run_status_is_persisted_and_authenticated(monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setattr(
+        "sandbox_orchestrator.main._run_openhands",
+        lambda payload, config: {
+            "status": "completed",
+            "base_commit": payload.commit_sha,
+            "patch": "review patch",
+            "pushed": False,
+        },
+    )
+    payload = RunRequest(
+        prompt="Review one file",
+        approved=True,
+        commit_sha="d" * 40,
+        request_id="request-status-test",
+    )
+    create_run(payload, "Bearer test-service-key")
+    result = get_run(payload.request_id, "Bearer test-service-key")
+    assert result["status"] == "completed"
+    assert result["result"]["patch"] == "review patch"
+    with pytest.raises(HTTPException) as exc:
+        get_run(payload.request_id, "Bearer incorrect")
+    assert exc.value.status_code == 401
+
+
+def test_failed_run_is_persisted_without_exposing_exception_message(monkeypatch):
+    configure(monkeypatch)
+
+    def fail(payload, config):
+        raise RuntimeError("sensitive provider detail")
+
+    monkeypatch.setattr("sandbox_orchestrator.main._run_openhands", fail)
+    payload = RunRequest(
+        prompt="Run a check",
+        approved=True,
+        commit_sha="e" * 40,
+        request_id="request-failed-test",
+    )
+    with pytest.raises(HTTPException) as exc:
+        create_run(payload, "Bearer test-service-key")
+    assert exc.value.status_code == 502
+    result = get_run(payload.request_id, "Bearer test-service-key")
+    assert result["status"] == "failed"
+    assert result["error_code"] == "RuntimeError"
+    assert "sensitive" not in str(result)
