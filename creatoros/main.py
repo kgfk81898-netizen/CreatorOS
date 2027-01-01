@@ -1356,3 +1356,86 @@ async def archive_meshy_asset(project_id: str, task_id: str, payload: MeshyArchi
             raise
         except (MeshyError, MediaIngestError) as exc:
             raise HTTPException(502, str(exc))
+
+
+class ComfyUIArchiveRequest(BaseModel):
+    node_id: str = Field(min_length=1, max_length=80)
+    filename: str = Field(min_length=1, max_length=240)
+    subfolder: str = Field(default="", max_length=500)
+    output_type: str = Field(default="output", pattern="^(output|temp|input)$")
+    label: str = Field(default="ComfyUI generated image", min_length=1, max_length=240)
+    license: str | None = Field(default=None, max_length=500)
+    shot_id: str | None = Field(default=None, max_length=36)
+    approved: bool = False
+
+
+@app.post("/projects/{project_id}/assets/archive/comfyui/{prompt_id}", status_code=201)
+async def archive_comfyui_image(project_id: str, prompt_id: str, payload: ComfyUIArchiveRequest,
+                                x_creatoros_key: str | None = Header(default=None)):
+    """Import one image confirmed in ComfyUI history into project asset storage."""
+    _check_mcp_api_key(x_creatoros_key)
+    if not payload.approved:
+        raise HTTPException(409, "Explicit approval is required to import this provider asset")
+    from pathlib import Path
+    from creatoros.comfyui_provider import (
+        ComfyUIError, get_workflow_history, list_history_images, download_history_image
+    )
+    from creatoros.asset_registry import inspect_project_asset
+    from creatoros.media_pipeline import MediaIngestError
+
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = None
+        if payload.shot_id:
+            shot = await session.get(Shot, payload.shot_id)
+            scene = await session.get(Scene, shot.scene_id) if shot else None
+            if not shot or not scene or scene.project_id != project_id:
+                raise HTTPException(404, "Shot not found in this project")
+        try:
+            history = await get_workflow_history(prompt_id)
+            selections = list_history_images(history)
+            selection = {
+                "node_id": payload.node_id, "filename": payload.filename,
+                "subfolder": payload.subfolder, "type": payload.output_type,
+            }
+            if selection not in selections:
+                raise HTTPException(404, "Selected image is not present in this ComfyUI task history")
+            suffix = Path(payload.filename).suffix.lower()
+            root = Path(settings.media_storage_dir).resolve()
+            relative_path = f"generated/comfyui-{prompt_id}-{payload.node_id}{suffix}"
+            destination = root / project_id / relative_path
+            await download_history_image(
+                prompt_id, selection, destination, min(settings.media_max_bytes, 100_000_000)
+            )
+            checked = inspect_project_asset(
+                relative_path, root, project_id, min(settings.media_max_bytes, 100_000_000)
+            )
+            asset_id = str(uuid4())
+            metadata = {
+                "provider": "comfyui", "task_id": prompt_id,
+                "source_url": None, "license": payload.license,
+                "node_id": payload.node_id, "source_filename": payload.filename,
+                "source_subfolder": payload.subfolder, "source_type": payload.output_type,
+                "storage": "local_project_media",
+                "filename": checked["filename"], "extension": checked["extension"],
+                "content_type": checked["content_type"],
+                "size_bytes": checked["size_bytes"], "sha256": checked["sha256"],
+            }
+            row = ReferenceAsset(
+                id=asset_id, project_id=project_id, kind="character_image",
+                label=payload.label, uri=checked["uri"],
+                approved=False, metadata_json=metadata,
+            )
+            session.add(row)
+            if shot:
+                shot.reference_asset_ids = list(shot.reference_asset_ids or []) + [asset_id]
+            await session.commit()
+            return {"id": asset_id, "project_id": project_id,
+                    "shot_id": payload.shot_id, "status": "archived",
+                    "label": row.label, "uri": row.uri, "metadata": metadata}
+        except HTTPException:
+            raise
+        except (ComfyUIError, MediaIngestError) as exc:
+            raise HTTPException(502, str(exc))
