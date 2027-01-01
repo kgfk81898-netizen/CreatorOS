@@ -81,8 +81,8 @@ def test_audio_finish_rejects_invalid_parameters():
         build_audio_finish_command(Path("v"), [Path("a")], [0], [5.0], Path("o"))
 
 def test_write_srt_formats_and_sanitizes_caption_text(tmp_path):
-    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\\nthere"}],
+    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\nthere"}],
                        tmp_path / "subtitles.srt")
-    assert result.read_text(encoding="utf-8") == "1\\n00:00:01,500 --> 00:00:03,200\\nHello there\\n"
+    assert result.read_text(encoding="utf-8") == "1\n00:00:01,500 --> 00:00:03,200\nHello there\n"
     with pytest.raises(MediaIngestError):
         write_srt([{"start_ms": 2000, "end_ms": 1000, "text": "bad"}], tmp_path / "bad.srt")
