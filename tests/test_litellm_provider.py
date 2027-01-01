@@ -83,3 +83,26 @@ def test_runner_prefers_litellm_when_configured(monkeypatch):
     monkeypatch.setattr(litellm_provider.settings, "ollama_base_url", "http://localhost:11434")
     provider = runner.build_agent_provider()
     assert isinstance(provider, LiteLLMAgentProvider)
+
+
+@pytest.mark.asyncio
+async def test_ai_models_endpoint_reports_configuration_without_secrets(monkeypatch):
+    import httpx
+    from creatoros import main
+    monkeypatch.setattr(main.settings, "api_key", "test-api-key")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_base_url", "http://gateway:4000")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_model", "creative-planner")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_api_key", "must-not-leak")
+    monkeypatch.setattr(litellm_provider.settings, "ollama_base_url", "")
+
+    transport = httpx.ASGITransport(app=main.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/ai/models", headers={"X-CreatorOS-Key": "test-api-key"}
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["selected_provider"] == "litellm"
+    assert body["models"][0]["model"] == "creative-planner"
+    assert "must-not-leak" not in response.text
+    assert body["models"][0]["verification"] == "configuration_only"
