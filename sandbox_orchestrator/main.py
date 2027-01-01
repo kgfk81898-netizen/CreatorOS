@@ -7,6 +7,7 @@ returns a review patch, and has no GitHub write token or production credentials.
 from __future__ import annotations
 
 import json
+from contextlib import closing
 import os
 import re
 import shlex
@@ -36,19 +37,30 @@ def _state_connection() -> sqlite3.Connection:
 
 def _reserve_run(request_id: str) -> bool:
     now = time.time()
-    with _state_connection() as connection:
-        cursor = connection.execute("INSERT OR IGNORE INTO runs (request_id, status, created_at, updated_at) VALUES (?, 'running', ?, ?)", (request_id, now, now))
-        return cursor.rowcount == 1
+    with closing(_state_connection()) as connection:
+        with connection:
+            cursor = connection.execute(
+                "INSERT OR IGNORE INTO runs (request_id, status, created_at, updated_at) VALUES (?, 'running', ?, ?)",
+                (request_id, now, now),
+            )
+            return cursor.rowcount == 1
 
 
 def _finish_run(request_id: str, *, status: str, result: dict[str, Any] | None = None, error_code: str | None = None) -> None:
-    with _state_connection() as connection:
-        connection.execute("UPDATE runs SET status=?, updated_at=?, result_json=?, error_code=? WHERE request_id=?", (status, time.time(), json.dumps(result) if result is not None else None, error_code, request_id))
+    with closing(_state_connection()) as connection:
+        with connection:
+            connection.execute(
+                "UPDATE runs SET status=?, updated_at=?, result_json=?, error_code=? WHERE request_id=?",
+                (status, time.time(), json.dumps(result) if result is not None else None, error_code, request_id),
+            )
 
 
 def _read_run(request_id: str) -> dict[str, Any] | None:
-    with _state_connection() as connection:
-        row = connection.execute("SELECT status, created_at, updated_at, result_json, error_code FROM runs WHERE request_id=?", (request_id,)).fetchone()
+    with closing(_state_connection()) as connection:
+        row = connection.execute(
+            "SELECT status, created_at, updated_at, result_json, error_code FROM runs WHERE request_id=?",
+            (request_id,),
+        ).fetchone()
     if row is None:
         return None
     return {"request_id": request_id, "status": row[0], "created_at": row[1], "updated_at": row[2], "result": json.loads(row[3]) if row[3] else None, "error_code": row[4]}
@@ -205,7 +217,11 @@ def create_run(
     if not _run_lock.acquire(blocking=False):
         raise HTTPException(409, "A sandbox run is already active")
     try:
-        if not _reserve_run(payload.request_id):
+        try:
+            reserved = _reserve_run(payload.request_id)
+        except sqlite3.Error as exc:
+            raise HTTPException(503, "Sandbox run-state storage is unavailable") from exc
+        if not reserved:
             raise HTTPException(409, "This request ID already exists; inspect GET /runs/{request_id} before retrying")
         try:
             result = _run_openhands(payload, config)
