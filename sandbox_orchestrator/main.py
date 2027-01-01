@@ -103,7 +103,12 @@ def _run_openhands(payload: RunRequest, config: dict[str, str]) -> dict[str, Any
             api_key=SecretStr(config["llm_api_key"]),
         )
         agent = get_default_agent(llm=llm, cli_mode=True)
-        conversation = Conversation(\n            agent=agent,\n            workspace=workspace,\n            max_iteration_per_run=30,\n            max_budget_per_run=1.0,\n        )
+        conversation = Conversation(
+            agent=agent,
+            workspace=workspace,
+            max_iteration_per_run=30,
+            max_budget_per_run=1.0,
+        )
         try:
             conversation.send_message(
                 "You are working in /workspace/CreatorOS, checked out at the exact "
