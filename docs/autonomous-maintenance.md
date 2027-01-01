@@ -145,3 +145,48 @@ a configuration/connection error until a separately hosted and secured
 OpenHands Agent Server has been provisioned and a model profile configured.
 Do not expose the Agent Server publicly without authentication, TLS, firewall
 restrictions, and Docker-isolated per-task workspaces.
+
+
+## Durable execution through Render Workflows
+
+A Render Workflow definition now lives in `maintenance_workflows/main.py`.
+The Blueprint declares a separate `creatoros-maintenance` workflow service
+with its own root directory and SDK dependency. It is intentionally separate
+from the existing web service.
+
+The flow dispatches one approved OpenHands maintenance task through a Render
+Workflow run. It uses a task with zero automatic retries because an agent
+request can have side effects and a timeout does not prove the remote agent
+stopped. Render Workflows persist flow-step results and can replay interrupted
+flows; each task runs on its own provisioned instance.
+
+### Required configuration before enabling dispatch
+
+On the Render Workflow service:
+
+- `CREATOROS_OPENHANDS_BASE_URL` — HTTPS URL of the secured OpenHands Agent Server.
+- `CREATOROS_OPENHANDS_API_KEY` — session key for that server.
+- `CREATOROS_OPENHANDS_MODEL` — configured profile, e.g. `openhands_maintenance`.
+
+On the CreatorOS web service:
+
+- `CREATOROS_RENDER_API_KEY` — Render API key with only the permissions required to start workflow runs.
+- `CREATOROS_RENDER_WORKFLOW_SLUG` — `creatoros-maintenance/creatoros_maintenance`.
+
+The API route `POST /maintenance/openhands/dispatch` requires the existing
+CreatorOS API key, `approved: true`, and a caller-provided `request_id` used
+as Render's idempotency key. It returns the Render run ID instead of waiting
+for the agent to finish.
+
+### Deployment and cost boundary
+
+The repository change only declares the Workflow in the Blueprint. It has
+not been applied to the Render account. The account currently shows one
+CreatorOS web service and no existing Render Workflows. Review the Blueprint
+plan before approving it. Render Workflows bill for compute while runs execute
+and temporary retention of run inputs/outputs; the Flex plan has no idle
+compute charge, but runs and retained data are not free.
+
+The OpenHands Agent Server itself still needs a separately secured deployment
+with Docker-isolated workspaces. Do not set the CreatorOS dispatch variables
+until that endpoint is reachable and its model profile is configured.
