@@ -1,7 +1,6 @@
-from unittest.mock import AsyncMock, patch
-
 import httpx
 import pytest
+from unittest.mock import AsyncMock, patch
 
 from creatoros.config import settings
 from creatoros.openhands_provider import OpenHandsError, check_openhands, run_maintenance_task
@@ -101,6 +100,8 @@ async def test_openhands_health_fails_when_profile_is_missing(monkeypatch):
     client.__aexit__.return_value = False
     client.get.side_effect = [health, models]
 
-    with patch("creatoros.openhands_provider.httpx.AsyncClient", return_value=client):
-        with pytest.raises(OpenHandsError, match="profile is not exposed"):
-            await check_openhands()
+    with (
+        patch("creatoros.openhands_provider.httpx.AsyncClient", return_value=client),
+        pytest.raises(OpenHandsError, match="profile is not exposed"),
+    ):
+        await check_openhands()
