@@ -6,6 +6,7 @@ import secrets
 from fastapi import FastAPI, HTTPException, Header, Request
 from pydantic import BaseModel, Field
 from render.client.errors import RenderError
+from render.public_api.types import UNSET
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask
@@ -397,10 +398,18 @@ async def openhands_run_status(run_id: str, x_creatoros_key: str | None = Header
         client = RenderAsync(token=settings.render_api_key)
         run = await client.workflows.get_flow_run(run_id)
         status = getattr(run.status, "value", str(run.status))
-        result = getattr(run, "results", None) if status == "succeeded" else None
-        error = getattr(run, "error", None) if status == "failed" else None
-        started_at = getattr(run, "started_at", None)
-        completed_at = getattr(run, "completed_at", None)
+        result = getattr(run, "results", UNSET) if status == "succeeded" else None
+        error = getattr(run, "error", UNSET) if status == "failed" else None
+        started_at = getattr(run, "started_at", UNSET)
+        completed_at = getattr(run, "completed_at", UNSET)
+        if result is UNSET:
+            result = None
+        if error is UNSET:
+            error = None
+        if started_at is UNSET:
+            started_at = None
+        if completed_at is UNSET:
+            completed_at = None
         return {
             "run_id": run_id,
             "status": status,
