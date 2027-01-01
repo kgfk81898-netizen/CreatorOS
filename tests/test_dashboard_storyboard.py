@@ -19,7 +19,7 @@ def test_paid_shot_generation_requires_cost_approval_and_confirmation():
     assert "/approve-generation" in html
     assert "/generate" in html
     assert "estimated_cost_usd" in html
-    assert "This may incur the approved cost." in html
+    assert "قد تُخصم التكلفة التي وافقت عليها." in html
 
 
 def test_existing_provider_jobs_are_polled_instead_of_resubmitted():
