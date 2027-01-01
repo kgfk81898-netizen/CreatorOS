@@ -1,9 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from uuid import uuid4
 import secrets
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
@@ -19,10 +19,31 @@ runner = WorkflowRunner()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.environment.lower() in {"production", "staging"}:
+        if not settings.api_key or settings.api_key == "change-me" or len(settings.api_key) < 32:
+            raise RuntimeError("Production requires a CREATOROS_API_KEY with at least 32 characters")
+        if settings.database_url.startswith("sqlite"):
+            raise RuntimeError("Production requires persistent PostgreSQL; SQLite is only supported for local development")
     await init_db()
     yield
 
-app = FastAPI(title="CreatorOS API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="CreatorOS API", version="0.3.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def protect_private_api(request: Request, call_next):
+    """Require the owner API key for every non-static API route in staging/production."""
+    path = request.url.path
+    if path == "/" or path == "/health" or path.startswith("/static/"):
+        return await call_next(request)
+    if settings.environment.lower() not in {"production", "staging"}:
+        return await call_next(request)
+    if not settings.api_key or settings.api_key == "change-me":
+        return JSONResponse(status_code=503, content={"detail": "CreatorOS API authentication is not configured"})
+    supplied = request.headers.get("X-CreatorOS-Key", "")
+    if not supplied or not secrets.compare_digest(supplied, settings.api_key):
+        return JSONResponse(status_code=401, content={"detail": "A valid CreatorOS admin key is required"})
+    return await call_next(request)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/", include_in_schema=False)
