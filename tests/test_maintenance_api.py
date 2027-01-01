@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -76,7 +76,7 @@ async def test_openhands_dispatch_uses_render_idempotency_key(monkeypatch):
 async def test_openhands_run_status_returns_terminal_result(monkeypatch):
     monkeypatch.setattr(settings, "api_key", "test-creatoros-key")
     monkeypatch.setattr(settings, "render_api_key", "test-render-key")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     get_flow_run = AsyncMock(
         return_value=SimpleNamespace(
             id="frn-abc123456",
