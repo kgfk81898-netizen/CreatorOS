@@ -1334,7 +1334,7 @@ async def archive_meshy_asset(project_id: str, task_id: str, payload: MeshyArchi
             asset_id = str(uuid4())
             metadata = {
                 "provider": "meshy", "task_id": task_id,
-                "source_url": source_url, "license": payload.license,
+                "source_url": __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit(source_url)._replace(query="", fragment="").geturl(), "license": payload.license,
                 "storage": "local_project_media",
                 "filename": checked["filename"], "extension": checked["extension"],
                 "content_type": checked["content_type"],
