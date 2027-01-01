@@ -418,3 +418,9 @@ credits are spent by importing a completed output.
 The ComfyUI server must be reachable from the CreatorOS backend. A server
 running only on the user's separate device is not automatically reachable;
 configure a secure local bridge or trusted HTTPS endpoint first.
+
+## Internet, model gateway and tool orchestration
+
+See [AI connectivity and orchestration architecture](docs/AI_CONNECTIVITY_ORCHESTRATION.md) for the planned research, model-routing, tool-registry, worker and approval layers.
+
+The integration catalog now includes planned entries for Brave Search, LiteLLM Proxy, ACP coding agents and a private creative worker. These entries are discovery metadata only: they do not mean the adapters or external connections are implemented. The current internet-search adapter, unified multi-model router, persistent orchestration ledger and authenticated worker bridge remain to be built and tested.
