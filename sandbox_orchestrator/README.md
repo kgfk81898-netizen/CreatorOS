@@ -31,6 +31,7 @@ CREATOROS_OPENHANDS_IMAGE=ghcr.io/openhands/agent-server:<tested-tag>@sha256:<di
 CREATOROS_DOCKER_NETWORK=<dedicated-egress-filtered-network>
 CREATOROS_LLM_MODEL=<supported-model-id>
 CREATOROS_LLM_API_KEY=<model-provider-key>
+CREATOROS_SANDBOX_STATE_DB=/var/lib/creatoros-sandbox/runs.sqlite3
 ```
 
 Do not place GitHub tokens, Render keys, CreatorOS production secrets, provider-generation keys, or user media in this service or agent container. The configured repository must be public because this first implementation intentionally has no clone credential path.
