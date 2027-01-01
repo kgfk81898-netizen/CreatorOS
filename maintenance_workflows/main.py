@@ -97,20 +97,80 @@ def _agent_request(prompt: str, approved: bool) -> dict[str, str]:
     return result
 
 
+
+def _sandbox_request(
+    prompt: str,
+    approved: bool,
+    commit_sha: str,
+    request_id: str,
+) -> dict[str, object]:
+    if approved is not True:
+        raise ValueError("Sandbox execution requires explicit approval")
+    if not prompt or len(prompt) > 12000:
+        raise ValueError("prompt must contain 1-12000 characters")
+    if len(commit_sha) != 40 or any(ch not in "0123456789abcdef" for ch in commit_sha):
+        raise ValueError("commit_sha must be a lowercase immutable Git commit SHA")
+    if not request_id or len(request_id) > 120 or any(
+        ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-"
+        for ch in request_id
+    ):
+        raise ValueError("request_id is invalid")
+
+    base = os.environ.get("CREATOROS_SANDBOX_ORCHESTRATOR_URL", "").strip().rstrip("/")
+    api_key = os.environ.get("CREATOROS_SANDBOX_ORCHESTRATOR_API_KEY", "").strip()
+    parsed = urlsplit(base)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Sandbox orchestrator must be configured with a valid HTTPS URL")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Sandbox orchestrator URL must not contain query or fragment data")
+    if not api_key:
+        raise ValueError("Sandbox orchestrator API key is not configured")
+
+    try:
+        with httpx.Client(timeout=1700, follow_redirects=False) as client:
+            response = client.post(
+                f"{base}/runs",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "prompt": prompt,
+                    "approved": True,
+                    "commit_sha": commit_sha,
+                    "request_id": request_id,
+                },
+            )
+            response.raise_for_status()
+            result = response.json()
+    except httpx.TimeoutException as exc:
+        raise RuntimeError(
+            "Sandbox outcome is unknown after timeout; inspect the orchestrator before retrying."
+        ) from exc
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"Sandbox orchestrator rejected the request ({exc.response.status_code})") from exc
+    except httpx.HTTPError as exc:
+        raise RuntimeError(
+            "Sandbox outcome is unknown after a network failure; inspect the orchestrator before retrying."
+        ) from exc
+    except ValueError as exc:
+        raise RuntimeError("Sandbox orchestrator returned invalid JSON") from exc
+
+    if not isinstance(result, dict) or result.get("status") != "completed":
+        raise RuntimeError("Sandbox orchestrator returned an unexpected result")
+    return result
+
+
 @app.task(
     name="run_openhands_maintenance",
     timeout_seconds=1800,
     retry=Retry(max_retries=0, wait_duration_ms=1000),
 )
-def run_openhands_maintenance(ctx: TaskContext, prompt: str, approved: bool) -> dict[str, str]:
-    return _agent_request(prompt, approved)
+def run_openhands_maintenance(\n    ctx: TaskContext, prompt: str, approved: bool, commit_sha: str, request_id: str\n) -> dict[str, object]:\n    return _sandbox_request(prompt, approved, commit_sha, request_id)
 
 
 @app.flow(name="creatoros_maintenance", timeout_seconds=3600)
-async def creatoros_maintenance(ctx: FlowContext, prompt: str, approved: bool) -> dict[str, str]:
+async def creatoros_maintenance(\n    ctx: FlowContext, prompt: str, approved: bool, commit_sha: str, request_id: str\n) -> dict[str, object]:
     if approved is not True:
         raise ValueError("OpenHands execution requires explicit approval")
-    return await ctx.invoke(run_openhands_maintenance, prompt, approved)
+    return await ctx.invoke(run_openhands_maintenance, prompt, approved, commit_sha, request_id)
 
 
 if __name__ == "__main__":
