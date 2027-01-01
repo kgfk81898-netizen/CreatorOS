@@ -54,7 +54,7 @@ def _agent_request(prompt: str, approved: bool) -> dict[str, str]:
         ],
     }
     try:
-        with httpx.Client(timeout=1800, follow_redirects=False) as client:
+        with httpx.Client(timeout=1700, follow_redirects=False) as client:
             response = client.post(
                 f"{base}/v1/chat/completions",
                 headers={
