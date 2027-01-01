@@ -31,18 +31,33 @@ def _endpoint() -> str:
 
 
 async def check_openhands() -> dict[str, str]:
-    """Check server liveness without submitting work."""
+    """Check liveness and verify the configured OpenHands profile is exposed."""
     base = _endpoint()
-    headers = {}
-    if settings.openhands_api_key:
-        headers["Authorization"] = f"Bearer {settings.openhands_api_key}"
+    api_key = settings.openhands_api_key.strip()
+    model = settings.openhands_model.strip()
+    if not api_key:
+        raise OpenHandsError("OpenHands API key is not configured on the backend")
+    if not model.startswith("openhands_") or len(model) > 120:
+        raise OpenHandsError("OpenHands model must be a configured openhands_<profile> name")
+    headers = {"Authorization": f"Bearer {api_key}"}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=False) as client:
-            response = await client.get(f"{base}/health", headers=headers)
-            response.raise_for_status()
+            health = await client.get(f"{base}/health", headers=headers)
+            health.raise_for_status()
+            models_response = await client.get(f"{base}/v1/models", headers=headers)
+            models_response.raise_for_status()
+            payload = models_response.json()
     except httpx.HTTPError as exc:
-        raise OpenHandsError(f"OpenHands health check failed: {type(exc).__name__}") from exc
-    return {"provider": "openhands", "status": "available"}
+        raise OpenHandsError(f"OpenHands health/profile check failed: {type(exc).__name__}") from exc
+    except ValueError as exc:
+        raise OpenHandsError("OpenHands returned invalid model-list JSON") from exc
+
+    available = payload.get("data", []) if isinstance(payload, dict) else []
+    if not isinstance(available, list) or not any(
+        isinstance(item, dict) and item.get("id") == model for item in available
+    ):
+        raise OpenHandsError("Configured OpenHands profile is not exposed by the Agent Server")
+    return {"provider": "openhands", "status": "available", "model": model}
 
 
 async def run_maintenance_task(*, prompt: str, approved: bool) -> dict[str, str]:
