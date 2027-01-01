@@ -116,7 +116,9 @@ async def execute_ready_batch(project_id: str) -> dict:
     )
     results = []
     for task_id, outcome in zip(task_ids, outcomes):
-        if isinstance(outcome, BaseException):
+        if isinstance(outcome, asyncio.CancelledError):
+            raise outcome
+        if isinstance(outcome, Exception):
             try:
                 results.append(await _record_unexpected_failure(task_id, outcome))
             except Exception as recovery_error:
@@ -146,12 +148,23 @@ async def execute_next_task(project_id: str) -> dict:
             result = {"id": task.id, "key": task.key, "status": task.status, "error": task.error}
             await session.commit()
             return {"task": result}
-        summary = await _project_summary(project_id)
+        tasks = list((await session.scalars(
+            select(ProductionTask).where(ProductionTask.project_id == project_id)
+        )).all())
+        counts = {state.value: sum(t.status == state.value for t in tasks) for state in TaskStatus}
+        is_complete = bool(tasks) and counts[TaskStatus.COMPLETED.value] == len(tasks)
+        has_failures = counts[TaskStatus.FAILED.value] > 0
+        project = await session.get(Project, project_id)
+        if project and is_complete:
+            project.status = ProjectStatus.COMPLETED.value
+        elif project and has_failures:
+            project.status = ProjectStatus.FAILED.value
+        await session.commit()
         return {
             "task": None,
-            "task_counts": summary["task_counts"],
-            "is_complete": summary["is_complete"],
-            "has_failures": summary["has_failures"],
+            "task_counts": counts,
+            "is_complete": is_complete,
+            "has_failures": has_failures,
         }
 
 
