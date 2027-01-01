@@ -361,6 +361,73 @@ async def mcp_tool_call(payload: MCPToolCall, x_creatoros_key: str | None = Head
         raise HTTPException(502, "MCP tool call failed; do not blindly retry side-effecting tools: " + str(exc)[:140])
 
 
+class CreativeAssistantRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+    project_title: str = Field(default="", max_length=240)
+    project_format: str = Field(default="feature_film", max_length=40)
+    visual_style: str = Field(default="cinematic_3d", max_length=80)
+    brief: str = Field(default="", max_length=12000)
+    conversation: list[dict] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/ai/creative-assistant")
+async def creative_assistant(payload: CreativeAssistantRequest):
+    """Help users understand CreatorOS and develop a film idea through a real configured LLM."""
+    from creatoros.runner import build_agent_provider
+    provider = build_agent_provider()
+    if provider.__class__.__name__ == "MockProvider":
+        raise HTTPException(
+            503,
+            "المساعد الذكي غير متصل بعد. اربط LiteLLM أو Ollama في إعدادات الخادم؛ لن نعرض إجابات وهمية على أنها ذكاء اصطناعي."
+        )
+    history = []
+    for item in payload.conversation[-10:]:
+        role = item.get("role")
+        content = item.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str):
+            history.append(f"{role}: {content[:3000]}")
+    prompt = (
+        "أنت المساعد الإبداعي والمرشد داخل CreatorOS، استوديو تطوير وصناعة الأفلام. "
+        "تحدث بالعربية الواضحة، وكن عملياً وتعاونياً ولا تفرض قراراتك على الكاتب. "
+        "اشرح للمستخدم كيف يستخدم المنصة عندما يسأل، ووجّهه إلى الخطوة المناسبة. "
+        "عندما يطور فكرة فيلم، ساعده تدريجياً في بناء: الفكرة المحورية، النوع والنبرة، "
+        "العالم، البطل وهدفه، الخصم أو القوة المضادة، الصراع، الرهان، التحول، النهاية، "
+        "ثم logline وملخصاً ومعالجة ومخطط فصول ومشاهد وحوار عند الطلب. "
+        "لا تكتب فيلماً كاملاً دفعة واحدة ما لم يطلب ذلك. اسأل سؤالاً واحداً محدداً في كل مرة "
+        "إذا كانت هناك فجوة مهمة. لا تخترع موافقة المستخدم أو حقائق عن قصته. "
+        "اجعل مخرجاتك قابلة للتحويل لاحقاً إلى مهام السيناريو والشخصيات واللوحات القصصية واللقطات. "
+        "أعد JSON فقط بالمفاتيح: summary (رد حواري للمستخدم), deliverables (object يحوي brief_draft "
+        "وlogline وgenre وtone وworld وprotagonist وconflict وstakes وending عند توفرها), "
+        "decisions (array), assumptions (array), risks (array), next_actions (array). "
+        "لا تدّعِ توليد فيديو أو صورة؛ هذا المساعد يطور النص والخطة فقط.\n\n"
+        f"عنوان المشروع: {payload.project_title}\nالنوع: {payload.project_format}\n"
+        f"التوجه البصري: {payload.visual_style}\nالموجز الحالي: {payload.brief}\n"
+        f"المحادثة السابقة:\n{chr(10).join(history)}\n"
+        f"رسالة المستخدم الحالية: {payload.message}"
+    )
+    try:
+        result = await provider.generate(
+            task_type="screenplay",
+            prompt=prompt,
+            options={"project_title": payload.project_title, "project_format": payload.project_format},
+        )
+    except Exception as exc:
+        raise HTTPException(502, "تعذر على المساعد إكمال الرد. تحقق من اتصال نموذج اللغة ثم حاول مجدداً.") from exc
+    if not isinstance(result, dict) or result.get("provider") == "mock":
+        raise HTTPException(503, "نموذج الذكاء الاصطناعي غير متاح حالياً.")
+    return {
+        "provider": result.get("provider"),
+        "model": result.get("model"),
+        "reply": result.get("summary", ""),
+        "deliverables": result.get("deliverables", {}),
+        "decisions": result.get("decisions", []),
+        "assumptions": result.get("assumptions", []),
+        "risks": result.get("risks", []),
+        "next_actions": result.get("next_actions", []),
+        "status": "generated_for_human_review",
+    }
+
+
 @app.get("/agents")
 async def agents():
     from creatoros.agents import AGENTS
