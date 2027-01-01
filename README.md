@@ -467,3 +467,10 @@ LiteLLM `/v1/models` and/or Ollama `/api/tags` endpoints without generating
 content. This verifies endpoint reachability and reports the available model
 count; it does not prove that every configured model can successfully complete
 a generation request.
+
+LiteLLM can optionally route pipeline stages to separate model aliases using
+`CREATOROS_LITELLM_MODEL_RESEARCH`, `..._WRITING`, `..._CREATIVE`,
+`..._PLANNING` and `..._REVIEW`. Each unset alias falls back to
+`CREATOROS_LITELLM_MODEL`. These aliases must already exist in the LiteLLM
+gateway configuration; CreatorOS does not automatically provision model
+deployments.
