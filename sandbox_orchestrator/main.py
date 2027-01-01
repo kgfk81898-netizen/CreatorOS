@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 app = FastAPI(title="CreatorOS Sandbox Orchestrator", version="0.1.0")
 _run_lock = threading.Lock()
+_seen_requests: set[str] = set()
 _REPO_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$")
 _FORBIDDEN_NETWORKS = {"", "bridge", "host", "none"}
 
@@ -25,6 +26,7 @@ class RunRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     approved: bool = False
     commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+    request_id: str = Field(min_length=8, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
 
 
 def _required(name: str) -> str:
@@ -164,6 +166,9 @@ def create_run(
     if not _run_lock.acquire(blocking=False):
         raise HTTPException(409, "A sandbox run is already active")
     try:
+        if payload.request_id in _seen_requests:
+            raise HTTPException(409, "This request ID was already submitted; inspect the prior run before retrying")
+        _seen_requests.add(payload.request_id)
         return _run_openhands(payload, config)
     except HTTPException:
         raise
