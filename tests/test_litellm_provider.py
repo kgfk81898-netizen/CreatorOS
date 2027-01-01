@@ -153,7 +153,7 @@ async def test_model_health_checks_configured_gateway_without_inference(monkeypa
     assert response.status_code == 200
     assert response.json()["all_reachable"] is True
     assert response.json()["checks"][0]["available_model_count"] == 1
-    assert FakeHealthClient.requested_urls == ["http://gateway:4000/models"]
+    assert FakeHealthClient.requested_urls == ["http://gateway:4000/v1/models"]
 
 
 def test_litellm_routes_research_and_screenplay_to_specialist_models(monkeypatch):
