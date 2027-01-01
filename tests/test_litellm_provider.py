@@ -106,3 +106,50 @@ async def test_ai_models_endpoint_reports_configuration_without_secrets(monkeypa
     assert body["models"][0]["model"] == "creative-planner"
     assert "must-not-leak" not in response.text
     assert body["models"][0]["verification"] == "configuration_only"
+
+
+class FakeHealthResponse:
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"data": [{"id": "creative-planner"}]}
+
+
+class FakeHealthClient:
+    requested_urls = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def get(self, url, **kwargs):
+        type(self).requested_urls.append(url)
+        return FakeHealthResponse()
+
+
+@pytest.mark.asyncio
+async def test_model_health_checks_configured_gateway_without_inference(monkeypatch):
+    import httpx
+    from creatoros import main
+    monkeypatch.setattr(main.settings, "api_key", "test-api-key")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_base_url", "http://gateway:4000/v1")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_model", "creative-planner")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_api_key", "gateway-key")
+    monkeypatch.setattr(litellm_provider.httpx, "AsyncClient", FakeHealthClient)
+    FakeHealthClient.requested_urls = []
+
+    transport = httpx.ASGITransport(app=main.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/ai/models/health", headers={"X-CreatorOS-Key": "test-api-key"}
+        )
+    assert response.status_code == 200
+    assert response.json()["all_reachable"] is True
+    assert response.json()["checks"][0]["available_model_count"] == 1
+    assert FakeHealthClient.requested_urls == ["http://gateway:4000/models"]
