@@ -162,3 +162,98 @@ def test_failed_run_is_persisted_without_exposing_exception_message(monkeypatch)
     assert result["status"] == "failed"
     assert result["error_code"] == "RuntimeError"
     assert "sensitive" not in str(result)
+
+
+def test_openhands_runtime_uses_disposable_workspace_and_exports_patch(monkeypatch):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    from sandbox_orchestrator.main import _run_openhands
+
+    calls = {"commands": [], "closed": False, "workspace_closed": False, "sent": None}
+
+    class FakeWorkspace:
+        def __init__(self, **kwargs):
+            calls["workspace_kwargs"] = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            calls["workspace_closed"] = True
+
+        def execute_command(self, command):
+            calls["commands"].append(command)
+            if "git diff --binary" in command:
+                stdout = "diff --git a/example.py b/example.py\\n+fixed\\n"
+            elif "git status --short" in command:
+                stdout = " M example.py\\n?? new_file.py\\n"
+            else:
+                stdout = ""
+            return SimpleNamespace(exit_code=0, stdout=stdout, command=command)
+
+    class FakeLLM:
+        def __init__(self, **kwargs):
+            calls["llm_kwargs"] = kwargs
+
+    class FakeConversation:
+        def __init__(self, **kwargs):
+            calls["conversation_kwargs"] = kwargs
+            self.state = SimpleNamespace(id="conversation-test")
+
+        def send_message(self, message):
+            calls["sent"] = message
+
+        def run(self):
+            calls["ran"] = True
+
+        def close(self):
+            calls["closed"] = True
+
+    sdk = ModuleType("openhands.sdk")
+    sdk.LLM = FakeLLM
+    sdk.Conversation = FakeConversation
+    tools = ModuleType("openhands.tools")
+    preset = ModuleType("openhands.tools.preset")
+    default = ModuleType("openhands.tools.preset.default")
+    default.get_default_agent = lambda **kwargs: {"agent": kwargs}
+    workspace_module = ModuleType("openhands.workspace")
+    workspace_module.DockerWorkspace = FakeWorkspace
+    monkeypatch.setitem(sys.modules, "openhands", ModuleType("openhands"))
+    monkeypatch.setitem(sys.modules, "openhands.sdk", sdk)
+    monkeypatch.setitem(sys.modules, "openhands.tools", tools)
+    monkeypatch.setitem(sys.modules, "openhands.tools.preset", preset)
+    monkeypatch.setitem(sys.modules, "openhands.tools.preset.default", default)
+    monkeypatch.setitem(sys.modules, "openhands.workspace", workspace_module)
+
+    payload = RunRequest(
+        prompt="Fix the sample regression",
+        approved=True,
+        commit_sha="f" * 40,
+        request_id="request-runtime-test",
+    )
+    config = {
+        "repository": "https://github.com/kgfk81898-netizen/CreatorOS.git",
+        "image": "ghcr.io/openhands/agent-server:test@sha256:" + "a" * 64,
+        "network": "creatoros-egress",
+        "model": "test-model",
+        "llm_api_key": "test-llm-key",
+        "api_key": "test-service-key",
+    }
+
+    result = _run_openhands(payload, config)
+
+    assert result["status"] == "completed"
+    assert result["base_commit"] == payload.commit_sha
+    assert result["changed_files"] == ["example.py", "new_file.py"]
+    assert "diff --git" in result["patch"]
+    assert result["conversation_id"] == "conversation-test"
+    assert result["pushed"] is False
+    assert calls["closed"] is True
+    assert calls["workspace_closed"] is True
+    assert calls["workspace_kwargs"]["server_image"] == config["image"]
+    assert calls["workspace_kwargs"]["network"] == config["network"]
+    assert calls["workspace_kwargs"]["volumes"] == []
+    assert calls["workspace_kwargs"]["forward_env"] == []
+    assert "git checkout --detach FETCH_HEAD" in calls["commands"][0]
+    assert payload.commit_sha in calls["sent"]
