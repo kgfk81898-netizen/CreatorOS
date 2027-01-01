@@ -77,3 +77,34 @@ jobs:
             ruff.exit
           if-no-files-found: warn
           retention-days: 14
+
+  sandbox-orchestrator:
+    name: Sandbox orchestrator tests and dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: sandbox_orchestrator/requirements.txt
+
+      - name: Install sandbox runtime and audit tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sandbox_orchestrator/requirements.txt pytest pip-audit ruff
+
+      - name: Test sandbox security gates
+        run: pytest -q tests/test_sandbox_orchestrator.py
+
+      - name: Audit sandbox dependencies
+        run: pip-audit -r sandbox_orchestrator/requirements.txt
+
+      - name: Lint sandbox service and tests
+        run: ruff check sandbox_orchestrator tests/test_sandbox_orchestrator.py
