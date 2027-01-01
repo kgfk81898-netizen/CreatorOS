@@ -2,21 +2,27 @@ from uuid import uuid4
 from sqlalchemy import select
 from creatoros.models import Project, ProductionTask, ProjectStatus, TaskStatus
 
+# Independent specialist departments branch after the screenplay review.
+# The dependency graph synchronizes their shared outputs only when a downstream
+# deliverable genuinely needs them; it does not serialize unrelated departments.
 PIPELINE = [
     ("development", "showrunner", "Creative brief and production plan", []),
     ("research", "researcher", "Research and reference pack", ["development"]),
     ("screenplay", "screenwriter", "Feature screenplay draft", ["research"]),
     ("script_review", "story_editor", "Screenplay structure and dialogue review", ["screenplay"]),
-    ("visual_bible", "art_director", "Visual style bible", ["script_review"]),
-    ("characters", "character_designer", "Canonical character bible", ["visual_bible"]),
-    ("shot_planning", "director", "Scene breakdown and shot plan", ["characters"]),
-    ("storyboards", "storyboard_artist", "Storyboard and shot continuity", ["shot_planning"]),
-    ("animation_plan", "animation_director", "Animation and performance plan", ["storyboards"]),
-    ("production_schedule", "production_coordinator", "Shot schedule and budget", ["animation_plan"]),
-    ("sound_plan", "sound_designer", "Dialogue, music and sound plan", ["production_schedule"]),
-    ("shot_production", "director", "Generate and review shots", ["sound_plan"]),
-    ("continuity_review", "continuity_supervisor", "Film-wide continuity review", ["shot_production"]),
-    ("edit", "editor", "Assemble picture and sound", ["continuity_review"]),
+    ("visual_bible", "art_director", "Visual style bible and art direction", ["script_review"]),
+    ("characters", "character_designer", "Canonical character bible and visual references", ["script_review"]),
+    ("locations", "environment_designer", "Locations, environments, props and spatial bible", ["script_review"]),
+    ("sound_design", "sound_designer", "Dialogue sound, ambience, Foley and effects plan", ["script_review"]),
+    ("voice_direction", "voice_director", "Character voice profiles and performance direction", ["script_review"]),
+    ("music_direction", "composer", "Musical themes, motifs and score direction", ["script_review"]),
+    ("shot_planning", "director", "Scene breakdown and shot plan", ["characters", "locations"]),
+    ("storyboards", "storyboard_artist", "Storyboard and shot continuity", ["shot_planning", "visual_bible"]),
+    ("animation_plan", "animation_director", "Animation and performance plan", ["storyboards", "characters"]),
+    ("production_schedule", "production_coordinator", "Integrated production schedule and budget", ["animation_plan", "sound_design", "voice_direction", "music_direction"]),
+    ("shot_production", "director", "Generate and review shots", ["production_schedule"]),
+    ("continuity_review", "continuity_supervisor", "Film-wide visual, audio and narrative continuity review", ["shot_production"]),
+    ("edit", "editor", "Assemble picture, dialogue, music and effects", ["continuity_review"]),
     ("final_qa", "qa_critic", "Final technical and creative quality review", ["edit"]),
     ("delivery", "publisher", "Prepare master and delivery package", ["final_qa"]),
 ]

@@ -109,6 +109,10 @@ async def ai_models(x_creatoros_key: str | None = Header(default=None)):
                 "creative": settings.litellm_model_creative or None,
                 "planning": settings.litellm_model_planning or None,
                 "review": settings.litellm_model_review or None,
+                "visual": settings.litellm_model_visual or None,
+                "environment": settings.litellm_model_environment or None,
+                "animation": settings.litellm_model_animation or None,
+                "audio": settings.litellm_model_audio or None,
             },
             "configured": bool(settings.litellm_base_url.strip() and settings.litellm_model.strip()),
             "credential_configured": bool(settings.litellm_api_key.strip()),
@@ -284,6 +288,66 @@ async def meshy_task_status(task_id: str, x_creatoros_key: str | None = Header(d
         raise HTTPException(502, str(exc))
 
 
+class ComfyRouterSubmitRequest(BaseModel):
+    model_id: str = Field(min_length=3, max_length=180, pattern="^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    payload: dict = Field(min_length=1)
+    approved: bool = False
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern="^[A-Za-z0-9._:-]+$")
+
+
+@app.get("/integrations/comfy-router/models")
+async def comfy_router_models(limit: int = 50, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, list_models
+    try:
+        return await list_models(limit=limit)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/schema")
+async def comfy_router_model_schema(provider: str, model: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_model_schema
+    try:
+        return await get_model_schema(f"{provider}/{model}")
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/integrations/comfy-router/models/submit", status_code=202)
+async def comfy_router_submit(payload: ComfyRouterSubmitRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, submit_model
+    try:
+        return await submit_model(payload.model_id, payload.payload, approved=payload.approved,
+                                  idempotency_key=payload.idempotency_key)
+    except ComfyRouterError as exc:
+        message = str(exc)
+        status = 403 if "approval" in message.lower() else 502
+        raise HTTPException(status, message)
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/requests/{request_id}/status")
+async def comfy_router_status(provider: str, model: str, request_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_request
+    try:
+        return await get_request(f"{provider}/{model}", request_id, collect=False)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/requests/{request_id}")
+async def comfy_router_collect(provider: str, model: str, request_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_request
+    try:
+        return await get_request(f"{provider}/{model}", request_id, collect=True)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
 class ComfyUIWorkflowRequest(BaseModel):
     workflow: dict = Field(min_length=1)
     approved: bool = False
@@ -359,6 +423,73 @@ async def mcp_tool_call(payload: MCPToolCall, x_creatoros_key: str | None = Head
         raise HTTPException(status, str(exc))
     except Exception as exc:
         raise HTTPException(502, "MCP tool call failed; do not blindly retry side-effecting tools: " + str(exc)[:140])
+
+
+class CreativeAssistantRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+    project_title: str = Field(default="", max_length=240)
+    project_format: str = Field(default="feature_film", max_length=40)
+    visual_style: str = Field(default="cinematic_3d", max_length=80)
+    brief: str = Field(default="", max_length=12000)
+    conversation: list[dict] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/ai/creative-assistant")
+async def creative_assistant(payload: CreativeAssistantRequest):
+    """Help users understand CreatorOS and develop a film idea through a real configured LLM."""
+    from creatoros.runner import build_agent_provider
+    provider = build_agent_provider()
+    if provider.__class__.__name__ == "MockProvider":
+        raise HTTPException(
+            503,
+            "المساعد الذكي غير متصل بعد. اربط LiteLLM أو Ollama في إعدادات الخادم؛ لن نعرض إجابات وهمية على أنها ذكاء اصطناعي."
+        )
+    history = []
+    for item in payload.conversation[-10:]:
+        role = item.get("role")
+        content = item.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str):
+            history.append(f"{role}: {content[:3000]}")
+    prompt = (
+        "أنت المساعد الإبداعي والمرشد داخل CreatorOS، استوديو تطوير وصناعة الأفلام. "
+        "تحدث بالعربية الواضحة، وكن عملياً وتعاونياً ولا تفرض قراراتك على الكاتب. "
+        "اشرح للمستخدم كيف يستخدم المنصة عندما يسأل، ووجّهه إلى الخطوة المناسبة. "
+        "عندما يطور فكرة فيلم، ساعده تدريجياً في بناء: الفكرة المحورية، النوع والنبرة، "
+        "العالم، البطل وهدفه، الخصم أو القوة المضادة، الصراع، الرهان، التحول، النهاية، "
+        "ثم logline وملخصاً ومعالجة ومخطط فصول ومشاهد وحوار عند الطلب. "
+        "لا تكتب فيلماً كاملاً دفعة واحدة ما لم يطلب ذلك. اسأل سؤالاً واحداً محدداً في كل مرة "
+        "إذا كانت هناك فجوة مهمة. لا تخترع موافقة المستخدم أو حقائق عن قصته. "
+        "اجعل مخرجاتك قابلة للتحويل لاحقاً إلى مهام السيناريو والشخصيات واللوحات القصصية واللقطات. "
+        "أعد JSON فقط بالمفاتيح: summary (رد حواري للمستخدم), deliverables (object يحوي brief_draft "
+        "وlogline وgenre وtone وworld وprotagonist وconflict وstakes وending عند توفرها), "
+        "decisions (array), assumptions (array), risks (array), next_actions (array). "
+        "لا تدّعِ توليد فيديو أو صورة؛ هذا المساعد يطور النص والخطة فقط.\n\n"
+        f"عنوان المشروع: {payload.project_title}\nالنوع: {payload.project_format}\n"
+        f"التوجه البصري: {payload.visual_style}\nالموجز الحالي: {payload.brief}\n"
+        f"المحادثة السابقة:\n{chr(10).join(history)}\n"
+        f"رسالة المستخدم الحالية: {payload.message}"
+    )
+    try:
+        result = await provider.generate(
+            task_type="screenplay",
+            prompt=prompt,
+            options={"project_title": payload.project_title, "project_format": payload.project_format},
+        )
+    except Exception as exc:
+        raise HTTPException(502, "تعذر على المساعد إكمال الرد. تحقق من اتصال نموذج اللغة ثم حاول مجدداً.") from exc
+    if not isinstance(result, dict) or result.get("provider") == "mock":
+        raise HTTPException(503, "نموذج الذكاء الاصطناعي غير متاح حالياً.")
+    return {
+        "provider": result.get("provider"),
+        "model": result.get("model"),
+        "reply": result.get("summary", ""),
+        "deliverables": result.get("deliverables", {}),
+        "decisions": result.get("decisions", []),
+        "assumptions": result.get("assumptions", []),
+        "risks": result.get("risks", []),
+        "next_actions": result.get("next_actions", []),
+        "status": "generated_for_human_review",
+    }
 
 
 @app.get("/agents")

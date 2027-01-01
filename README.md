@@ -496,3 +496,8 @@ Required setup:
 Production/staging API routes require X-CreatorOS-Key. Only the dashboard shell, static files and health endpoint are public. Development mode remains unauthenticated for local testing; never deploy with CREATOROS_ENVIRONMENT=development.
 
 Free-tier limitations: Render free web services sleep after 15 minutes without inbound traffic and take about a minute to wake. The included free Postgres database expires after 30 days and must be upgraded before expiry to retain data. The configured /tmp/creatoros-media directory is ephemeral, so generated/imported media is not durable across restarts or deploys. The Blueprint does not provision object storage or authorize paid provider calls. A durable media store (S3-compatible object storage) and durable worker/queue are required before enabling regular paid media production.
+
+
+## Parallel specialist teams
+
+CreatorOS now models production departments as a dependency graph and executes up to six independent READY planning tasks concurrently in the Temporal worker, with separate per-task review gates. See [Parallel specialist-team orchestration](docs/PARALLEL_SPECIALIST_TEAMS.md) for team responsibilities, dependencies, connector strategy and current implementation boundaries. External media/editor connectors still require account credentials, capability checks and end-to-end validation.
