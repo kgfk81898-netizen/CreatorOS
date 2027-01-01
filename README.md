@@ -382,3 +382,38 @@ generation or incur a generation charge. The user must still explicitly
 approve the import. If a provider changes its output CDN to a hostname outside
 the current allowlist, the import is rejected until that host is reviewed and
 added deliberately.
+
+
+### Import ComfyUI images into a project
+
+After a ComfyUI workflow completes, CreatorOS can list the image outputs
+contained in its history and import one selected output:
+
+`POST /projects/{project_id}/assets/archive/comfyui/{prompt_id}`
+
+Authenticated request example:
+
+```json
+{
+  "node_id": "9",
+  "filename": "ComfyUI_00001_.png",
+  "subfolder": "",
+  "output_type": "output",
+  "label": "Night street concept frame",
+  "license": "Record the license applicable to this workflow and its models",
+  "shot_id": "optional-shot-id",
+  "approved": true
+}
+```
+
+The archive route checks the selected filename/node/subfolder/type against the
+actual ComfyUI task history before downloading it from the configured server's
+`/view` endpoint. Redirects are disabled, only PNG/JPEG/WebP images are
+accepted, and downloads are limited to 100 MB (or the lower configured media
+limit). The image is stored under the project media directory, hashed, and
+registered as a project asset. No new workflow is submitted and no generation
+credits are spent by importing a completed output.
+
+The ComfyUI server must be reachable from the CreatorOS backend. A server
+running only on the user's separate device is not automatically reachable;
+configure a secure local bridge or trusted HTTPS endpoint first.
