@@ -1,0 +1,57 @@
+# CreatorOS sandbox orchestrator
+
+This is a separate service for a **dedicated Linux VM with Docker Engine**. It is not deployed by the current Render Blueprint and must not run inside the existing Render Workflow container.
+
+## What it does
+
+- Accepts a single explicitly approved maintenance task and immutable 40-character commit SHA.
+- Clones the configured public GitHub repository into a new OpenHands `DockerWorkspace`.
+- Runs the OpenHands SDK agent in that disposable workspace.
+- Returns the base commit, changed-file list, review patch, and conversation ID.
+- Does not push branches, create PRs, merge, deploy, or receive a GitHub write token.
+- Destroys the per-run workspace when the SDK context exits.
+
+The implementation follows the current OpenHands SDK DockerWorkspace / Conversation pattern. The SDK host needs access to Docker Engine; Render Workflow should call this service over authenticated HTTPS.
+
+## Runtime requirements
+
+- Linux VM dedicated to this service; Python 3.12+.
+- Docker Engine installed and available to the service account.
+- A **custom Docker network** named by `CREATOROS_DOCKER_NETWORK`, attached to an egress firewall/proxy policy. Do not use Docker's `bridge`, `host`, or `none` network directly.
+- Restrict VM-level CPU, memory, disk, process count, and outbound traffic. The SDK's DockerWorkspace does not itself expose all required resource-limit controls; enforce these at the VM/daemon/network layer.
+- TLS reverse proxy and firewall allowing only the Render Workflow caller.
+- Pin the Agent Server image by digest, never `:latest`.
+
+## Environment
+
+```env
+CREATOROS_SANDBOX_API_KEY=<long-random-secret>
+CREATOROS_SANDBOX_REPOSITORY=https://github.com/kgfk81898-netizen/CreatorOS.git
+CREATOROS_OPENHANDS_IMAGE=ghcr.io/openhands/agent-server:<tested-tag>@sha256:<digest>
+CREATOROS_DOCKER_NETWORK=<dedicated-egress-filtered-network>
+CREATOROS_LLM_MODEL=<supported-model-id>
+CREATOROS_LLM_API_KEY=<model-provider-key>
+```
+
+Do not place GitHub tokens, Render keys, CreatorOS production secrets, provider-generation keys, or user media in this service or agent container. The configured repository must be public because this first implementation intentionally has no clone credential path.
+
+## Run
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+python main.py
+```
+
+Expose only through an HTTPS reverse proxy. `GET /health` checks configuration. `POST /runs` requires `Authorization: Bearer <CREATOROS_SANDBOX_API_KEY>` and JSON with `prompt`, `approved: true`, and `commit_sha`.
+
+## Current limits — do not mistake this for production-ready isolation
+
+- This is a first working integration slice, not a complete hardened multi-tenant sandbox platform.
+- The DockerWorkspace container is disposable, but the SDK API does not set per-container CPU/memory quotas or an egress allowlist. The VM, Docker daemon, and firewall must enforce them before exposing this endpoint.
+- The service serializes runs only within one process. Run a single replica until durable idempotency and run-state storage are implemented.
+- Only public repositories are supported. No GitHub credential is passed to the agent.
+- The patch is returned for review; it is not automatically pushed or opened as a PR.
+- A timed-out client must not resubmit blindly. Check host logs and running Docker containers first.
+- Run the service on a VM isolated from production workloads. Docker daemon access is effectively host-level privilege; never mount the Docker socket into the agent container.
