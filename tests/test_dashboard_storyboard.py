@@ -62,3 +62,14 @@ def test_shot_creation_submits_selected_character_ids():
     assert "character_ids=formData.getAll('character_ids')" in html
     assert "characterSelect.multiple=true" in html
     assert "data.character_ids=formData.getAll('character_ids')" in html
+
+
+def test_ai_runtime_and_internet_research_controls_use_authenticated_endpoints():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    for element_id in ("adminKey", "unlockAI", "aiModelList", "researchForm", "researchResults"):
+        assert f'id="{element_id}"' in html
+    assert "'/ai/models'" in html
+    assert "'/ai/models/health'" in html
+    assert "'/research/'+mode" in html
+    assert "X-CreatorOS-Key" in html
+    assert "localStorage" not in html
