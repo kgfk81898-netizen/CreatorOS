@@ -1318,7 +1318,10 @@ async def archive_meshy_asset(project_id: str, task_id: str, payload: MeshyArchi
             status = str(task.get("status", "")).upper()
             if status != "SUCCEEDED":
                 raise HTTPException(409, f"Meshy task is not complete: {status or 'unknown'}")
-            model_urls = task.get("model_urls") or {}
+            # Meshy v2 Tasks nests generated files under output.model_urls.
+            # Keep the top-level fallback for older task response variants.
+            output = task.get("output") or {}
+            model_urls = (output.get("model_urls") if isinstance(output, dict) else None) or task.get("model_urls") or {}
             source_url = model_urls.get(payload.format) if isinstance(model_urls, dict) else None
             if not source_url:
                 raise HTTPException(404, f"Meshy task has no {payload.format} output")
