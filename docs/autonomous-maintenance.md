@@ -116,3 +116,32 @@ Separate the maintenance system from film-production agents:
 - Block SSRF/private network access for any URL-fetching integration.
 - Generate an SBOM and pin CI actions/dependencies before granting write
   permissions.
+
+
+## OpenHands adapter added in the maintenance branch
+
+The branch now includes an authenticated OpenHands Agent Server adapter:
+
+- `GET /maintenance/openhands/health` performs a read-only liveness check.
+- `POST /maintenance/openhands/run` submits one task through the documented
+  OpenAI-compatible Chat Completions endpoint.
+- Both routes require the existing `X-CreatorOS-Key` application header.
+- Task execution requires `approved: true`, a configured backend API key,
+  an HTTPS endpoint (HTTP only for localhost), and an OpenHands profile name
+  such as `openhands_maintenance`.
+- Requests are not automatically retried after timeouts because the remote
+  agent may still be running.
+- The adapter asks the agent to work only in its assigned isolated workspace
+  and prohibits deployments, merges, production credentials, and paid calls.
+
+Required backend environment settings:
+
+- `CREATOROS_OPENHANDS_BASE_URL`
+- `CREATOROS_OPENHANDS_API_KEY`
+- `CREATOROS_OPENHANDS_MODEL` (must match a configured OpenHands profile)
+
+This is an integration adapter, not a deployed agent runtime. It will return
+a configuration/connection error until a separately hosted and secured
+OpenHands Agent Server has been provisioned and a model profile configured.
+Do not expose the Agent Server publicly without authentication, TLS, firewall
+restrictions, and Docker-isolated per-task workspaces.
