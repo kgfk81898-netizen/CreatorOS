@@ -43,8 +43,9 @@ def test_sandbox_configuration_accepts_pinned_image_and_public_repo(monkeypatch)
     ("key", "value", "message"),
     [
         ("CREATOROS_SANDBOX_REPOSITORY", "https://evil.example/repo.git", "public HTTPS GitHub"),
-        ("CREATOROS_OPENHANDS_IMAGE", "ghcr.io/openhands/agent-server:latest", "pinned by sha256"),
+        ("CREATOROS_OPENHANDS_IMAGE", "ghcr.io/openhands/agent-server:test@sha256:abcd", "full sha256 digest"),
         ("CREATOROS_DOCKER_NETWORK", "bridge", "dedicated"),
+        ("CREATOROS_DOCKER_NETWORK", "unsafe/network", "valid dedicated"),
     ],
 )
 def test_sandbox_configuration_rejects_unsafe_runtime_values(monkeypatch, key, value, message):
