@@ -19,8 +19,9 @@ create commits or pull requests, spend provider credits, or deploy.
 
 ## Current repository gaps discovered during review
 
-- `render.yaml` defines only the web service; it does not define a persistent
-  Temporal worker service.
+- The existing Render deployment had only a web service and no Temporal worker.
+  This branch adds a separate Render Workflow service for maintenance, but does
+  not yet provision the Temporal production worker.
 - `creatoros/temporal_worker.py` exists, but it must be started as a separate
   process and connect to a reachable Temporal service.
 - The Temporal workflow currently orchestrates production tasks, not software
@@ -54,7 +55,7 @@ Separate the maintenance system from film-production agents:
 - **Observability:** immutable run history, tool/provider health, test results,
   cost estimates, approvals, and rollback references.
 
-## Candidate building blocks (not installed or connected by this phase)
+## Additional building blocks for the film/game production roadmap
 
 | Component | Intended role | Evidence / caveat |
 |---|---|---|
@@ -67,16 +68,16 @@ Separate the maintenance system from film-production agents:
 
 ## Phased activation plan
 
-### Phase 1 — read-only maintenance (this branch)
+### Phase 1 — read-only maintenance (proposed in PR #23)
 
-- Hourly tests and dependency/static-analysis reports.
-- No write token, agent key, provider key, or deploy permission.
+- Hourly tests and dependency/static-analysis reports against the active Render branch.
+- Read-only GitHub permissions; no repository write token, agent key, provider key, or deploy permission.
 
-### Phase 2 — safe repair proposals
+### Phase 2 — safe repair proposals (adapter and workflow code proposed in PR #22)
 
-- Add a separately deployed, authenticated coding-agent runtime (for example,
-  OpenHands Agent Server/Automation) only after infrastructure and budget
-  approval.
+- The OpenHands adapter and durable Render Workflow are implemented in the branch.
+- The separately deployed, authenticated coding-agent runtime still requires
+  infrastructure and budget approval.
 - Give it a disposable workspace and a short-lived GitHub App token scoped to
   a dedicated branch.
 - Permit patch generation and tests only; require human approval before PR
@@ -202,3 +203,12 @@ until that endpoint is reachable and its model profile is configured.
   branch. That scheduler checks out the active Render branch explicitly.
 - Neither PR has been merged. The Render Blueprint has not been synced, and no
   new workflow resource or OpenHands server has been created.
+
+
+## Latest automated audit snapshot
+
+The latest PR maintenance run completed with 129 passing tests and zero known
+vulnerabilities across 64 audited packages. Ruff reported 96 findings across
+the full existing repository; the newly added OpenHands provider, workflow,
+and related tests had no Ruff findings. The report is retained as a GitHub
+Actions artifact for 14 days.
