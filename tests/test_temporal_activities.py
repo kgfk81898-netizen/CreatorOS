@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from creatoros.models import Base, Project, ProductionTask, TaskStatus
@@ -43,7 +44,7 @@ async def test_parallel_claims_never_return_the_same_ready_task(monkeypatch):
     assert len(first) + len(second) <= 8
     async with test_sessions() as session:
         claimed = list((await session.scalars(
-            __import__("sqlalchemy").select(ProductionTask).where(
+            select(ProductionTask).where(
                 ProductionTask.project_id == "claim-project",
                 ProductionTask.status == TaskStatus.RUNNING.value,
             )
