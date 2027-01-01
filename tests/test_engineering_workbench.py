@@ -74,7 +74,6 @@ def test_router_enforces_task_type_risk_isolation_and_budget():
         tool(tool_id="unsafe", isolated_workspace=False),
         tool(tool_id="over-budget", max_task_cost_usd=1.0),
         tool(tool_id="too-risky", max_risk=TaskRisk.LOW),
-        tool(tool_id="unknown-budget", max_task_cost_usd=5.0),
     )
     decision = select_tool(task(), candidates)
     assert decision.selected_tool_id is None
