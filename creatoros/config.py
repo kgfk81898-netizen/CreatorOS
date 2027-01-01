@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str = ""
     sync_api_key: str = ""
     runway_api_key: str = ""
+    comfyui_base_url: str = ""
+    comfyui_api_key: str = ""
+    comfyui_timeout_seconds: int = 30
     brave_search_api_key: str = ""
     brave_search_timeout_seconds: int = 20
     litellm_base_url: str = ""
