@@ -95,7 +95,12 @@ jobs:
           cache: pip
           cache-dependency-path: sandbox_orchestrator/requirements.txt
 
-      - name: Install uv
+      - name: Install Pillow build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjpeg-dev zlib1g-dev
+
+      - name: Install uv and sandbox dependencies
         run: |
           python -m pip install --upgrade pip uv
           uv sync --project sandbox_orchestrator --group dev
