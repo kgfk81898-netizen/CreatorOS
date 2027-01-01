@@ -185,9 +185,9 @@ def test_openhands_runtime_uses_disposable_workspace_and_exports_patch(monkeypat
         def execute_command(self, command):
             calls["commands"].append(command)
             if "diff --binary" in command:
-                stdout = "diff --git a/example.py b/example.py\\n+fixed\\n"
+                stdout = "diff --git a/example.py b/example.py\n+fixed\n"
             elif "status --short" in command:
-                stdout = " M example.py\\n?? new_file.py\\n"
+                stdout = " M example.py\n?? new_file.py\n"
             else:
                 stdout = ""
             return SimpleNamespace(exit_code=0, stdout=stdout, command=command)
