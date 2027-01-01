@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     openhands_api_key: str = ""
     openhands_model: str = "openhands_default"
     openhands_timeout_seconds: int = 1800
+    render_api_key: str = ""
+    render_workflow_slug: str = ""
     ollama_base_url: str = ""
     ollama_model: str = "qwen2.5:14b-instruct"
     ollama_timeout_seconds: int = 1800
