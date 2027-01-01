@@ -58,6 +58,7 @@ def test_run_requires_explicit_approval(monkeypatch):
         prompt="Review the tests",
         approved=False,
         commit_sha="a" * 40,
+        request_id="request-test-001",
     )
     with pytest.raises(HTTPException) as exc:
         create_run(payload, "Bearer test-service-key")
@@ -80,6 +81,7 @@ def test_run_returns_review_patch_without_pushing(monkeypatch):
         prompt="Fix a test",
         approved=True,
         commit_sha="b" * 40,
+        request_id="request-test-002",
     )
     result = create_run(payload, "Bearer test-service-key")
     assert result["status"] == "completed"
