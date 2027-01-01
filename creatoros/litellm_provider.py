@@ -34,8 +34,14 @@ class LiteLLMAgentProvider:
             return settings.litellm_model_research.strip() or self.default_model
         if task in {"screenplay", "script_review"}:
             return settings.litellm_model_writing.strip() or self.default_model
-        if task in {"visual_bible", "characters", "shot_planning", "storyboards", "animation_plan"}:
-            return settings.litellm_model_creative.strip() or self.default_model
+        if task in {"visual_bible", "characters"}:
+            return settings.litellm_model_visual.strip() or settings.litellm_model_creative.strip() or self.default_model
+        if task in {"locations"}:
+            return settings.litellm_model_environment.strip() or settings.litellm_model_creative.strip() or self.default_model
+        if task in {"animation_plan", "shot_planning", "storyboards", "shot_production"}:
+            return settings.litellm_model_animation.strip() or settings.litellm_model_creative.strip() or self.default_model
+        if task in {"sound_design", "voice_direction", "music_direction"}:
+            return settings.litellm_model_audio.strip() or self.default_model
         if task in {"production_schedule", "development"}:
             return settings.litellm_model_planning.strip() or self.default_model
         if task in {"continuity_review", "final_qa"}:
