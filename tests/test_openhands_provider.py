@@ -38,6 +38,7 @@ async def test_openhands_submits_approved_task(monkeypatch):
     response = httpx.Response(
         200,
         json={"choices": [{"message": {"content": "Patch prepared; tests passed."}}]},
+        request=httpx.Request("POST", "https://agent.example.com/v1/chat/completions"),
     )
     client = AsyncMock()
     client.__aenter__.return_value = client
