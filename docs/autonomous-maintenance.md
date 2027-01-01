@@ -1,0 +1,118 @@
+# CreatorOS autonomous maintenance — phase 1
+
+## What this phase does
+
+The `CreatorOS Autonomous Maintenance` workflow runs on an hourly schedule
+(at minute 17), on pushes to the maintenance branch or `main`, on pull
+requests targeting `main`, and manually.
+
+It performs three bounded checks:
+
+1. Runs the existing pytest suite.
+2. Audits the declared Python requirements with `pip-audit`.
+3. Reports static-analysis findings from Ruff.
+
+It publishes the text/JSON evidence as a short-lived GitHub Actions artifact
+and writes a summary to the workflow run. The workflow has read-only repository
+permissions and no provider credentials. It cannot change repository files,
+create commits or pull requests, spend provider credits, or deploy.
+
+## Current repository gaps discovered during review
+
+- `render.yaml` defines only the web service; it does not define a persistent
+  Temporal worker service.
+- `creatoros/temporal_worker.py` exists, but it must be started as a separate
+  process and connect to a reachable Temporal service.
+- The Temporal workflow currently orchestrates production tasks, not software
+  maintenance or tool discovery.
+- `creatoros/runner.py` defaults to `MockProvider` unless an Ollama endpoint
+  is configured. This means the default project workflow is not a live
+  autonomous coding agent.
+- Existing CI runs pytest on push and pull requests; it did not include a
+  scheduled dependency/static-analysis audit.
+- `render.yaml` currently declares a free web service and no worker. Adding a
+  persistent worker or hosted agent runtime may change hosting cost; no such
+  service is provisioned in this phase.
+
+## Safe target architecture
+
+Separate the maintenance system from film-production agents:
+
+- **Discovery:** curated source list and scheduled checks of official API/docs,
+  model deprecations, changelogs, licenses, and pricing.
+- **Evaluation:** capability fit, API maturity, license, security posture,
+  data residency, language support, latency, and estimated cost.
+- **Integration sandbox:** isolated short-lived workspace with no production
+  secrets, no access to user media by default, network allowlist, CPU/memory
+  limits, and timeouts.
+- **Verification:** unit/integration tests, provider contract tests, static
+  analysis, dependency audit, SBOM, and license checks.
+- **Repair proposals:** coding agent may create a patch in the sandbox and
+  rerun tests. Keep the patch as an artifact for review; do not self-merge.
+- **Release gate:** a human approves credentials, paid usage, PR merge, and
+  production deployment.
+- **Observability:** immutable run history, tool/provider health, test results,
+  cost estimates, approvals, and rollback references.
+
+## Candidate building blocks (not installed or connected by this phase)
+
+| Component | Intended role | Evidence / caveat |
+|---|---|---|
+| OpenHands Software Agent SDK + Automation Server | Scheduled/event-driven coding agent in an isolated workspace | Agent execution and automation are separate services; requires runtime deployment and model credentials. |
+| Temporal Python SDK | Durable maintenance workflows, retries, schedules, run history | The repository already depends on `temporalio`, but no worker service is declared in Render. |
+| ComfyUI API + MCP | Image/video/audio/3D workflows and tool discovery | Keep cloud credit usage behind per-job user approval. |
+| OpenTimelineIO | Editorial timeline interchange and export | Stores editorial structure and references media; it is not a renderer. |
+| ElevenLabs Forced Alignment | Word/phrase timing for subtitles | Check language/model support and provider pricing before enabling. |
+| Meshy API v2 | 3D model, texture, and animation tasks | Monitor deprecations: the official docs list imminent model retirements; select supported models dynamically rather than hard-coding retired IDs. |
+
+## Phased activation plan
+
+### Phase 1 — read-only maintenance (this branch)
+
+- Hourly tests and dependency/static-analysis reports.
+- No write token, agent key, provider key, or deploy permission.
+
+### Phase 2 — safe repair proposals
+
+- Add a separately deployed, authenticated coding-agent runtime (for example,
+  OpenHands Agent Server/Automation) only after infrastructure and budget
+  approval.
+- Give it a disposable workspace and a short-lived GitHub App token scoped to
+  a dedicated branch.
+- Permit patch generation and tests only; require human approval before PR
+  creation, merge, or deployment.
+
+### Phase 3 — tool catalog and provider health
+
+- Add a versioned provider catalog with capabilities, official docs, auth
+  requirements, regions, pricing URL, license, deprecation date, health state,
+  and fallback mapping.
+- Run inexpensive metadata/health checks hourly; run expensive model probes
+  only on demand and after explicit credit approval.
+- Do not auto-install arbitrary MCP servers or custom nodes. Require
+  provenance, pinned versions, sandbox tests, and license/security review.
+
+### Phase 4 — controlled self-improvement
+
+- Agent may propose a replacement provider or code repair.
+- Canary tests in isolated staging.
+- Human approval for new credentials, paid calls, merge, and production
+  rollout.
+- Automatic rollback only for a pre-approved release policy with verified
+  health signals and a known-good artifact.
+
+## Operational constraints
+
+- GitHub scheduled workflows run from the default branch and may be delayed;
+  GitHub advises avoiding the top of the hour. The schedule in this workflow
+  uses minute 17. It will not become an hourly production schedule until this
+  workflow is merged into the default branch.
+- No claim of 24/7 execution: a schedule starts a bounded job and exits.
+- The agent runtime must be separately hosted and monitored for continuous
+  availability.
+- Never pass untrusted repository text or provider output directly as shell
+  commands. Treat external docs, MCP descriptions, model cards, and generated
+  patches as untrusted input.
+- Block SSRF/private network access for any URL-fetching integration.
+- Generate an SBOM and pin CI actions/dependencies before granting write
+  permissions.
