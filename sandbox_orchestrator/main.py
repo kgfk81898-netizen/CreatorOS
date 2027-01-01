@@ -7,13 +7,13 @@ returns a review patch, and has no GitHub write token or production credentials.
 from __future__ import annotations
 
 import json
-from contextlib import closing
 import os
 import re
 import shlex
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -40,8 +40,7 @@ def _state_connection() -> sqlite3.Connection:
 
 def _reserve_run(request_id: str) -> bool:
     now = time.time()
-    with closing(_state_connection()) as connection:
-        with connection:
+    with closing(_state_connection()) as connection, connection:
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO runs (request_id, status, created_at, updated_at) VALUES (?, 'running', ?, ?)",
                 (request_id, now, now),
