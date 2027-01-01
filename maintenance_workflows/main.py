@@ -163,11 +163,16 @@ def _sandbox_request(
     timeout_seconds=1800,
     retry=Retry(max_retries=0, wait_duration_ms=1000),
 )
-def run_openhands_maintenance(\n    ctx: TaskContext, prompt: str, approved: bool, commit_sha: str, request_id: str\n) -> dict[str, object]:\n    return _sandbox_request(prompt, approved, commit_sha, request_id)
+def run_openhands_maintenance(
+    ctx: TaskContext, prompt: str, approved: bool, commit_sha: str, request_id: str
+) -> dict[str, object]:
+    return _sandbox_request(prompt, approved, commit_sha, request_id)
 
 
 @app.flow(name="creatoros_maintenance", timeout_seconds=3600)
-async def creatoros_maintenance(\n    ctx: FlowContext, prompt: str, approved: bool, commit_sha: str, request_id: str\n) -> dict[str, object]:
+async def creatoros_maintenance(
+    ctx: FlowContext, prompt: str, approved: bool, commit_sha: str, request_id: str
+) -> dict[str, object]:
     if approved is not True:
         raise ValueError("OpenHands execution requires explicit approval")
     return await ctx.invoke(run_openhands_maintenance, prompt, approved, commit_sha, request_id)
