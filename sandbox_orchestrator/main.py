@@ -27,8 +27,12 @@ def _state_connection() -> sqlite3.Connection:
     path = os.environ.get("CREATOROS_SANDBOX_STATE_DB", "/var/lib/creatoros-sandbox/runs.sqlite3").strip()
     if not path:
         raise RuntimeError("CREATOROS_SANDBOX_STATE_DB must not be empty")
-    os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    os.chmod(parent, 0o700)
     connection = sqlite3.connect(path, timeout=10)
+    if os.path.exists(path):
+        os.chmod(path, 0o600)
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("PRAGMA busy_timeout=10000")
     connection.execute("CREATE TABLE IF NOT EXISTS runs (request_id TEXT PRIMARY KEY, status TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, result_json TEXT, error_code TEXT)")
@@ -87,11 +91,11 @@ def _configuration() -> dict[str, str]:
     if not _REPO_RE.fullmatch(repo):
         raise RuntimeError("CREATOROS_SANDBOX_REPOSITORY must be a public HTTPS GitHub .git URL")
     image = _required("CREATOROS_OPENHANDS_IMAGE")
-    if "@sha256:" not in image:
-        raise RuntimeError("CREATOROS_OPENHANDS_IMAGE must be pinned by sha256 digest")
+    if not re.fullmatch(r".+@sha256:[0-9a-fA-F]{64}", image):
+        raise RuntimeError("CREATOROS_OPENHANDS_IMAGE must be pinned by a full sha256 digest")
     network = _required("CREATOROS_DOCKER_NETWORK")
-    if network.lower() in _FORBIDDEN_NETWORKS:
-        raise RuntimeError("A dedicated, firewall-restricted Docker network is required")
+    if network.lower() in _FORBIDDEN_NETWORKS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", network):
+        raise RuntimeError("A valid dedicated, firewall-restricted Docker network name is required")
     model = _required("CREATOROS_LLM_MODEL")
     api_key = _required("CREATOROS_LLM_API_KEY")
     secret = _required("CREATOROS_SANDBOX_API_KEY")
