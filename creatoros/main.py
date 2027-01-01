@@ -139,6 +139,32 @@ async def comfyui_history(prompt_id: str, x_creatoros_key: str | None = Header(d
         raise HTTPException(502, str(exc))
 
 
+class OpenHandsRunRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=12000)
+    approved: bool = False
+
+
+@app.get("/maintenance/openhands/health")
+async def openhands_health(x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.openhands_provider import OpenHandsError, check_openhands
+    try:
+        return await check_openhands()
+    except OpenHandsError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/maintenance/openhands/run", status_code=202)
+async def openhands_run(payload: OpenHandsRunRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.openhands_provider import OpenHandsError, run_maintenance_task
+    try:
+        return await run_maintenance_task(prompt=payload.prompt, approved=payload.approved)
+    except OpenHandsError as exc:
+        status = 403 if "explicit approval" in str(exc) else 502
+        raise HTTPException(status, str(exc))
+
+
 class MCPToolCall(BaseModel):
     server_id: str = Field(min_length=1, max_length=80)
     tool_name: str = Field(min_length=1, max_length=160)
