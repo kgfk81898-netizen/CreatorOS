@@ -121,6 +121,65 @@ async def ai_models(x_creatoros_key: str | None = Header(default=None)):
     }
 
 
+@app.get("/ai/models/health")
+async def ai_models_health(x_creatoros_key: str | None = Header(default=None)):
+    """Actively check configured model gateways without generating billable output."""
+    _check_mcp_api_key(x_creatoros_key)
+    import httpx
+
+    checks = []
+    timeout = httpx.Timeout(8, connect=3)
+    if settings.litellm_base_url.strip() and settings.litellm_model.strip():
+        base = settings.litellm_base_url.rstrip("/")
+        url = f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+        headers = {"Accept": "application/json"}
+        if settings.litellm_api_key.strip():
+            headers["Authorization"] = f"Bearer {settings.litellm_api_key.strip()}"
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.get(url, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+            models = data.get("data", []) if isinstance(data, dict) else []
+            checks.append({
+                "provider": "litellm",
+                "reachable": True,
+                "configured_model": settings.litellm_model,
+                "available_model_count": len(models) if isinstance(models, list) else None,
+            })
+        except (httpx.HTTPError, ValueError):
+            checks.append({
+                "provider": "litellm", "reachable": False,
+                "configured_model": settings.litellm_model,
+                "error": "Gateway health check failed; inspect gateway logs and credentials.",
+            })
+    if settings.ollama_base_url.strip():
+        url = f"{settings.ollama_base_url.rstrip('/')}/api/tags"
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.get(url)
+                response.raise_for_status()
+                data = response.json()
+            models = data.get("models", []) if isinstance(data, dict) else []
+            checks.append({
+                "provider": "ollama",
+                "reachable": True,
+                "configured_model": settings.ollama_model,
+                "available_model_count": len(models) if isinstance(models, list) else None,
+            })
+        except (httpx.HTTPError, ValueError):
+            checks.append({
+                "provider": "ollama", "reachable": False,
+                "configured_model": settings.ollama_model,
+                "error": "Ollama health check failed; verify the worker URL and model runtime.",
+            })
+    return {
+        "checks": checks,
+        "all_reachable": bool(checks) and all(item["reachable"] for item in checks),
+        "note": "Health checks do not generate content or consume model inference tokens.",
+    }
+
+
 @app.post("/research/search")
 async def research_search(
     payload: ResearchSearchRequest,
