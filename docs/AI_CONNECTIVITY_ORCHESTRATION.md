@@ -119,3 +119,15 @@ Temporal is the durable workflow engine already present in the repository. The a
 ## 8. Honest current-state boundary
 
 Existing code includes an Ollama local provider, an MCP allowlist gateway, a catalog of integrations, and several media-provider adapters. These are useful foundations. They do not yet constitute general internet research, a unified multi-model gateway, universal tool discovery, or an autonomous cross-application orchestration system. The phases above are the path to those capabilities.
+
+
+## Implemented in the current branch
+
+- Brave Search API adapter: `creatoros/research_provider.py`.
+- Authenticated `POST /research/search` with country, language, result-count and freshness controls.
+- Server-side API-key configuration and normalized result provenance.
+- LiteLLM OpenAI-compatible agent provider: `creatoros/litellm_provider.py`.
+- Workflow runner selection: configured LiteLLM first, otherwise configured Ollama, otherwise deterministic mock.
+- Authenticated `GET /ai/models` reports configured providers without exposing credentials.
+
+These are initial working integration surfaces, not the full target architecture. Brave search does not fetch full page bodies; LiteLLM configuration is not a reachability check; model routing currently selects one configured gateway model rather than choosing among task-specific models; and no persistent usage/budget ledger has been added yet.
