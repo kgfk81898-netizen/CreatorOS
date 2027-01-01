@@ -124,3 +124,68 @@ class BraveSearchProvider:
                 "been fetched or independently verified."
             ),
         }
+
+    async def context(self, query: str) -> dict[str, Any]:
+        """Retrieve Brave's extracted, AI-oriented web context and source metadata."""
+        query = query.strip()
+        if not query or len(query) > 600:
+            raise ResearchProviderError("Query must contain 1-600 characters")
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=False) as client:
+                response = await client.get(
+                    "https://api.search.brave.com/res/v1/llm/context",
+                    params={"q": query},
+                    headers={
+                        "Accept": "application/json",
+                        "X-Subscription-Token": self.api_key,
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except httpx.TimeoutException as exc:
+            raise ResearchProviderError("Brave LLM Context request timed out") from exc
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in {401, 403}:
+                message = "Brave Search rejected the API key or plan permissions"
+            elif status == 429:
+                message = "Brave Search rate or quota limit reached"
+            else:
+                message = f"Brave LLM Context returned HTTP {status}"
+            raise ResearchProviderError(message) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ResearchProviderError("Brave LLM Context network or response error") from exc
+
+        grounding = payload.get("grounding") or {}
+        generic = grounding.get("generic") or []
+        source_map = payload.get("sources") or {}
+        sources = []
+        for item in generic[:20]:
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url")
+            if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+                continue
+            meta = source_map.get(url) if isinstance(source_map, dict) else {}
+            snippets = item.get("snippets") or []
+            sources.append({
+                "url": url,
+                "title": str(item.get("title") or (meta or {}).get("title") or "")[:500],
+                "hostname": (meta or {}).get("hostname"),
+                "snippets": [
+                    str(snippet)[:5000] for snippet in snippets[:5]
+                    if isinstance(snippet, str) and snippet.strip()
+                ],
+            })
+        return {
+            "provider": "brave",
+            "mode": "llm_context",
+            "query": query,
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "source_count": len(sources),
+            "sources": sources,
+            "provenance_note": (
+                "Extracted context snippets from Brave's index. These are not "
+                "complete page copies and must be attributed to their source URLs."
+            ),
+        }
