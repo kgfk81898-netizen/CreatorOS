@@ -1,14 +1,10 @@
 name: CreatorOS Autonomous Maintenance
 
 on:
-  schedule:
-    # Avoid the top of the hour; GitHub may delay scheduled jobs during peak load.
-    - cron: "17 * * * *"
   workflow_dispatch:
   push:
     branches:
-      - main
-      - feat/autonomous-maintenance-loop
+      - work/production-hardening-2027-01
   pull_request:
     branches:
       - main
