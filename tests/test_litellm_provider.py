@@ -74,3 +74,12 @@ async def test_litellm_provider_accepts_base_url_already_ending_in_v1(monkeypatc
     await LiteLLMAgentProvider().generate(task_type="research", prompt="Research", options={})
     assert FakeAsyncClient.last_call["url"] == "http://localhost:4000/v1/chat/completions"
     assert "Authorization" not in FakeAsyncClient.last_call["headers"]
+
+
+def test_runner_prefers_litellm_when_configured(monkeypatch):
+    from creatoros import runner
+    monkeypatch.setattr(litellm_provider.settings, "litellm_base_url", "http://localhost:4000")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_model", "creative-planner")
+    monkeypatch.setattr(litellm_provider.settings, "ollama_base_url", "http://localhost:11434")
+    provider = runner.build_agent_provider()
+    assert isinstance(provider, LiteLLMAgentProvider)
