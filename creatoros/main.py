@@ -1195,3 +1195,88 @@ async def get_character_performance(project_id: str, shot_id: str, task_id: str)
                 **await RunwayProvider().get_task(task_id)}
     except RunwayProviderError as exc:
         raise HTTPException(502, str(exc))
+
+
+class ProjectAssetRegister(BaseModel):
+    file_path: str = Field(min_length=1, max_length=1000)
+    label: str = Field(min_length=1, max_length=240)
+    kind: str = Field(default="generated_asset", pattern="^(generated_asset|character_image|location_image|prop_image|video|audio|model|texture|reference)$")
+    provider: str = Field(min_length=1, max_length=80)
+    task_id: str | None = Field(default=None, max_length=240)
+    source_url: str | None = Field(default=None, max_length=2048)
+    license: str | None = Field(default=None, max_length=500)
+    shot_id: str | None = Field(default=None, max_length=36)
+    approved: bool = False
+
+
+@app.post("/projects/{project_id}/assets/register-local", status_code=201)
+async def register_project_asset(project_id: str, payload: ProjectAssetRegister):
+    """Register a file already archived under this project's media directory."""
+    from pathlib import Path
+    from creatoros.asset_registry import inspect_project_asset
+    from creatoros.media_pipeline import MediaIngestError
+
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        shot = None
+        if payload.shot_id:
+            shot = await session.get(Shot, payload.shot_id)
+            scene = await session.get(Scene, shot.scene_id) if shot else None
+            if not shot or not scene or scene.project_id != project_id:
+                raise HTTPException(404, "Shot not found in this project")
+        try:
+            info = inspect_project_asset(
+                payload.file_path, Path(settings.media_storage_dir),
+                project_id, settings.media_max_bytes
+            )
+        except MediaIngestError as exc:
+            raise HTTPException(422, str(exc))
+        asset_id = str(uuid4())
+        metadata = {
+            "provider": payload.provider,
+            "task_id": payload.task_id,
+            "source_url": payload.source_url,
+            "license": payload.license,
+            "storage": "local_project_media",
+            "filename": info["filename"],
+            "extension": info["extension"],
+            "content_type": info["content_type"],
+            "size_bytes": info["size_bytes"],
+            "sha256": info["sha256"],
+        }
+        row = ReferenceAsset(
+            id=asset_id, project_id=project_id, kind=payload.kind,
+            label=payload.label, uri=info["uri"], approved=payload.approved,
+            metadata_json=metadata,
+        )
+        session.add(row)
+        if shot:
+            shot.reference_asset_ids = list(shot.reference_asset_ids or []) + [asset_id]
+        await session.commit()
+        return {
+            "id": asset_id, "project_id": project_id,
+            "shot_id": payload.shot_id, "label": row.label,
+            "kind": row.kind, "uri": row.uri,
+            "approved": row.approved, "metadata": metadata,
+        }
+
+
+@app.get("/projects/{project_id}/assets")
+async def list_project_assets(project_id: str):
+    """List project assets with provider provenance and integrity metadata."""
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        rows = list((await session.scalars(
+            select(ReferenceAsset).where(ReferenceAsset.project_id == project_id)
+            .order_by(ReferenceAsset.created_at.desc())
+        )).all())
+        return {"project_id": project_id, "count": len(rows), "assets": [
+            {"id": row.id, "label": row.label, "kind": row.kind,
+             "uri": row.uri, "approved": row.approved,
+             "metadata": row.metadata_json, "created_at": row.created_at}
+            for row in rows
+        ]}
