@@ -7,7 +7,7 @@ on:
       - work/production-hardening-2027-01
   pull_request:
     branches:
-      - main
+      - work/production-hardening-2027-01
 
 permissions:
   contents: read
