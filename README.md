@@ -481,3 +481,18 @@ extracted snippets with source URLs, titles and hostnames. It is better suited
 to grounded agent research than raw search snippets, but it still does not
 return complete page copies. Brave requires an active Search API plan and a
 server-side API key; check its current plan and billing terms before enabling it.
+
+
+## Protected preview deployment (Render)
+
+The Render Blueprint is configured as a protected preview, not a production media host.
+
+Required setup:
+1. Connect this GitHub repository to Render and create the Blueprint from render.yaml.
+2. Provide CREATOROS_DATABASE_URL using a persistent PostgreSQL provider. Standard postgres:// and postgresql:// URLs are converted to the asyncpg SQLAlchemy driver.
+3. Render generates CREATOROS_API_KEY for the owner. Keep it private; enter it in Tool Library → CreatorOS admin API key. The browser keeps it in memory only.
+4. Keep provider credentials out of the repository and configure them only as Render environment secrets after selecting providers.
+
+Production/staging API routes require X-CreatorOS-Key. Only the dashboard shell, static files and health endpoint are public. Development mode remains unauthenticated for local testing; never deploy with CREATOROS_ENVIRONMENT=development.
+
+Free-tier limitations: Render free web services can sleep when idle and restart. The configured /tmp/creatoros-media directory is ephemeral, so generated/imported media is not durable across restarts or deploys. This Blueprint does not provision a database or object storage and does not authorize paid provider calls. A persistent media store (S3-compatible object storage) and durable worker/queue are required before enabling regular paid media production.
