@@ -385,6 +385,34 @@ async def comfyui_history(prompt_id: str, x_creatoros_key: str | None = Header(d
         raise HTTPException(502, str(exc))
 
 
+@app.get("/maintenance/openhands/runs/{run_id}")
+async def openhands_run_status(run_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    if not run_id.startswith("frn-") or len(run_id) > 100 or len(run_id) < 8:
+        raise HTTPException(422, "Invalid Render flow run ID")
+    if not settings.render_api_key:
+        raise HTTPException(503, "Render workflow API access is not configured")
+    try:
+        from render import RenderAsync
+        client = RenderAsync(token=settings.render_api_key)
+        run = await client.workflows.get_flow_run(run_id)
+        status = getattr(run.status, "value", str(run.status))
+        result = getattr(run, "results", None) if status == "succeeded" else None
+        error = getattr(run, "error", None) if status == "failed" else None
+        started_at = getattr(run, "started_at", None)
+        completed_at = getattr(run, "completed_at", None)
+        return {
+            "run_id": run_id,
+            "status": status,
+            "started_at": started_at.isoformat() if hasattr(started_at, "isoformat") else None,
+            "completed_at": completed_at.isoformat() if hasattr(completed_at, "isoformat") else None,
+            "result": result,
+            "error": str(error)[:2000] if error else None,
+        }
+    except RenderError as exc:
+        raise HTTPException(502, "Could not retrieve maintenance workflow status: " + type(exc).__name__)
+
+
 class OpenHandsDispatchRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     approved: bool = False
