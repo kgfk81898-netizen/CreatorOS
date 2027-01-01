@@ -1364,6 +1364,7 @@ class ComfyUIArchiveRequest(BaseModel):
     subfolder: str = Field(default="", max_length=500)
     output_type: str = Field(default="output", pattern="^(output|temp|input)$")
     label: str = Field(default="ComfyUI generated image", min_length=1, max_length=240)
+    kind: str = Field(default="generated_asset", pattern="^(generated_asset|character_image|location_image|prop_image|texture|reference)$")
     license: str | None = Field(default=None, max_length=500)
     shot_id: str | None = Field(default=None, max_length=36)
     approved: bool = False
@@ -1404,7 +1405,10 @@ async def archive_comfyui_image(project_id: str, prompt_id: str, payload: ComfyU
                 raise HTTPException(404, "Selected image is not present in this ComfyUI task history")
             suffix = Path(payload.filename).suffix.lower()
             root = Path(settings.media_storage_dir).resolve()
-            relative_path = f"generated/comfyui-{prompt_id}-{payload.node_id}{suffix}"
+            import hashlib
+            selection_key = f"{payload.subfolder}/{payload.filename}".encode("utf-8")
+            unique_name = hashlib.sha256(selection_key).hexdigest()[:12]
+            relative_path = f"generated/comfyui-{prompt_id}-{payload.node_id}-{unique_name}{suffix}"
             destination = root / project_id / relative_path
             await download_history_image(
                 prompt_id, selection, destination, min(settings.media_max_bytes, 100_000_000)
@@ -1424,7 +1428,7 @@ async def archive_comfyui_image(project_id: str, prompt_id: str, payload: ComfyU
                 "size_bytes": checked["size_bytes"], "sha256": checked["sha256"],
             }
             row = ReferenceAsset(
-                id=asset_id, project_id=project_id, kind="character_image",
+                id=asset_id, project_id=project_id, kind=payload.kind,
                 label=payload.label, uri=checked["uri"],
                 approved=False, metadata_json=metadata,
             )
