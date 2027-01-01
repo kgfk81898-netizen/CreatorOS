@@ -1,0 +1,87 @@
+import pytest
+from fastapi import HTTPException
+
+from sandbox_orchestrator.main import (
+    RunRequest,
+    _configuration,
+    _check_auth,
+    create_run,
+)
+
+
+def configure(monkeypatch, **overrides):
+    values = {
+        "CREATOROS_SANDBOX_REPOSITORY": "https://github.com/kgfk81898-netizen/CreatorOS.git",
+        "CREATOROS_OPENHANDS_IMAGE": "ghcr.io/openhands/agent-server:test@sha256:" + "a" * 64,
+        "CREATOROS_DOCKER_NETWORK": "creatoros-egress",
+        "CREATOROS_LLM_MODEL": "test-model",
+        "CREATOROS_LLM_API_KEY": "test-llm-key",
+        "CREATOROS_SANDBOX_API_KEY": "test-service-key",
+    }
+    values.update(overrides)
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_sandbox_configuration_accepts_pinned_image_and_public_repo(monkeypatch):
+    configure(monkeypatch)
+    config = _configuration()
+    assert config["repository"].endswith("/CreatorOS.git")
+    assert "@sha256:" in config["image"]
+    assert config["network"] == "creatoros-egress"
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("CREATOROS_SANDBOX_REPOSITORY", "https://evil.example/repo.git", "public HTTPS GitHub"),
+        ("CREATOROS_OPENHANDS_IMAGE", "ghcr.io/openhands/agent-server:latest", "pinned by sha256"),
+        ("CREATOROS_DOCKER_NETWORK", "bridge", "dedicated"),
+    ],
+)
+def test_sandbox_configuration_rejects_unsafe_runtime_values(monkeypatch, key, value, message):
+    configure(monkeypatch, **{key: value})
+    with pytest.raises(RuntimeError, match=message):
+        _configuration()
+
+
+def test_authentication_uses_bearer_token():
+    _check_auth("Bearer test-service-key", "test-service-key")
+    with pytest.raises(HTTPException) as exc:
+        _check_auth("Bearer wrong", "test-service-key")
+    assert exc.value.status_code == 401
+
+
+def test_run_requires_explicit_approval(monkeypatch):
+    configure(monkeypatch)
+    payload = RunRequest(
+        prompt="Review the tests",
+        approved=False,
+        commit_sha="a" * 40,
+    )
+    with pytest.raises(HTTPException) as exc:
+        create_run(payload, "Bearer test-service-key")
+    assert exc.value.status_code == 403
+
+
+def test_run_returns_review_patch_without_pushing(monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setattr(
+        "sandbox_orchestrator.main._run_openhands",
+        lambda payload, config: {
+            "status": "completed",
+            "base_commit": payload.commit_sha,
+            "patch": "diff --git a/file b/file",
+            "pushed": False,
+            "pull_request_created": False,
+        },
+    )
+    payload = RunRequest(
+        prompt="Fix a test",
+        approved=True,
+        commit_sha="b" * 40,
+    )
+    result = create_run(payload, "Bearer test-service-key")
+    assert result["status"] == "completed"
+    assert result["pushed"] is False
+    assert result["pull_request_created"] is False
