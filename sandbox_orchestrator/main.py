@@ -10,7 +10,6 @@ import os
 import re
 import shlex
 import threading
-from contextlib import contextmanager
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -18,7 +17,6 @@ from pydantic import BaseModel, Field, SecretStr
 
 app = FastAPI(title="CreatorOS Sandbox Orchestrator", version="0.1.0")
 _run_lock = threading.Lock()
-_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _REPO_RE = re.compile(r"^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.git$")
 _FORBIDDEN_NETWORKS = {"", "bridge", "host", "none"}
 
@@ -103,7 +101,7 @@ def _run_openhands(payload: RunRequest, config: dict[str, str]) -> dict[str, Any
             api_key=SecretStr(config["llm_api_key"]),
         )
         agent = get_default_agent(llm=llm, cli_mode=True)
-        conversation = Conversation(agent=agent, workspace=workspace)
+        conversation = Conversation(\n            agent=agent,\n            workspace=workspace,\n            max_iteration_per_run=30,\n            max_budget_per_run=1.0,\n        )
         try:
             conversation.send_message(
                 "You are working in /workspace/CreatorOS, checked out at the exact "
