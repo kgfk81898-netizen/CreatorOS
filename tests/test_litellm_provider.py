@@ -153,3 +153,14 @@ async def test_model_health_checks_configured_gateway_without_inference(monkeypa
     assert response.json()["all_reachable"] is True
     assert response.json()["checks"][0]["available_model_count"] == 1
     assert FakeHealthClient.requested_urls == ["http://gateway:4000/models"]
+
+
+def test_litellm_routes_research_and_screenplay_to_specialist_models(monkeypatch):
+    monkeypatch.setattr(litellm_provider.settings, "litellm_base_url", "http://localhost:4000")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_model", "general-model")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_model_research", "research-model")
+    monkeypatch.setattr(litellm_provider.settings, "litellm_model_writing", "writing-model")
+    provider = LiteLLMAgentProvider()
+    assert provider._model_for_task("research") == "research-model"
+    assert provider._model_for_task("screenplay") == "writing-model"
+    assert provider._model_for_task("sound_plan") == "general-model"
