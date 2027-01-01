@@ -289,7 +289,7 @@ Example request body:
 }
 ```
 
-Meshy model output URLs expire. The project asset registry below can now register a downloaded GLB and retain provider/task/license metadata, but downloading Meshy output into project storage is not automated yet. Confirm the current model and credit cost in your Meshy account before approval.
+Meshy model output URLs expire. The archive endpoint described below downloads a selected completed output into project storage and records provider/task/license metadata. Confirm the current model and credit cost in your Meshy account before approving a new generation.
 
 
 ## ComfyUI workflow execution
@@ -309,7 +309,7 @@ CreatorOS exposes authenticated routes (send `X-CreatorOS-Key`):
 
 Export workflows in ComfyUI's API format, not the ordinary UI workflow JSON.
 The adapter submits to `/prompt` and checks `/queue` and
-`/history/{prompt_id}`. It does not yet download generated images automatically. Once an output is saved under the project's media directory, the project asset registry below can register it and preserve provenance metadata. Workflow templates, node compatibility checks and WebSocket progress remain follow-up work.
+`/history/{prompt_id}`. The archive endpoint described below can download a selected completed image from ComfyUI history into project storage. Workflow templates, node compatibility checks and WebSocket progress remain follow-up work.
 
 
 ## Project-scoped asset registry
@@ -400,6 +400,7 @@ Authenticated request example:
   "subfolder": "",
   "output_type": "output",
   "label": "Night street concept frame",
+  "kind": "generated_asset",
   "license": "Record the license applicable to this workflow and its models",
   "shot_id": "optional-shot-id",
   "approved": true
