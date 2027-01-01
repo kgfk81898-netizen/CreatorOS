@@ -289,11 +289,7 @@ Example request body:
 }
 ```
 
-Meshy model output URLs expire. This first adapter returns the provider task and
-its output URLs; it does not yet download the GLB, store it in CreatorOS asset
-storage, record license/provenance metadata, or attach it to a project/shot.
-Those are the next asset-pipeline tasks. Confirm the current model and credit
-cost in your Meshy account before approval.
+Meshy model output URLs expire. The project asset registry below can now register a downloaded GLB and retain provider/task/license metadata, but downloading Meshy output into project storage is not automated yet. Confirm the current model and credit cost in your Meshy account before approval.
 
 
 ## ComfyUI workflow execution
@@ -313,8 +309,45 @@ CreatorOS exposes authenticated routes (send `X-CreatorOS-Key`):
 
 Export workflows in ComfyUI's API format, not the ordinary UI workflow JSON.
 The adapter submits to `/prompt` and checks `/queue` and
-`/history/{prompt_id}`. It does not yet download generated images, manage
-workflow templates, inspect node compatibility, or store results in project
-asset storage. ComfyUI's server documentation describes these routes and its
-WebSocket event stream for live progress; WebSocket progress is a follow-up
-integration.
+`/history/{prompt_id}`. It does not yet download generated images automatically. Once an output is saved under the project's media directory, the project asset registry below can register it and preserve provenance metadata. Workflow templates, node compatibility checks and WebSocket progress remain follow-up work.
+
+
+## Project-scoped asset registry
+
+CreatorOS now has a first durable asset-registration layer built on the existing
+project media directory and `ReferenceAsset` records:
+
+- `POST /projects/{project_id}/assets/register-local` registers a file that
+  has already been downloaded into that project's media directory.
+- `GET /projects/{project_id}/assets` lists registered assets and their
+  provider/task provenance, declared license, media type, byte size and SHA-256.
+- Optional `shot_id` on registration attaches the asset ID to that shot's
+  `reference_asset_ids` list.
+
+Registration rejects absolute paths, traversal outside the project directory,
+missing files, unsupported extensions, empty files and files over
+`CREATOROS_MEDIA_MAX_BYTES`. Supported initial formats include GLB, GLTF,
+OBJ, FBX, USD/USDZ, PNG/JPEG/WebP, MP4/MOV, WAV/MP3 and FLAC.
+
+Example registration:
+
+```json
+{
+  "file_path": "generated/hero-character.glb",
+  "label": "Hero character — Meshy",
+  "kind": "model",
+  "provider": "meshy",
+  "task_id": "provider-task-id",
+  "license": "Record the license actually granted by the source",
+  "shot_id": "optional-shot-id",
+  "approved": false
+}
+```
+
+The file must already exist at
+`CREATOROS_MEDIA_STORAGE_DIR/{project_id}/generated/hero-character.glb`.
+This registration endpoint does not fetch arbitrary URLs and therefore does
+not create an SSRF download surface. It also does not yet automate downloading
+Meshy/ComfyUI outputs; provider-specific secure download adapters are the next
+step. A registered file is local to the backend host, not replicated cloud
+storage. Back up the media directory together with the database.
