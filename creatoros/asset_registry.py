@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import mimetypes
 from pathlib import Path
 
 from creatoros.media_pipeline import MediaIngestError
@@ -59,3 +58,67 @@ def inspect_project_asset(relative_path: str, storage_root: Path, project_id: st
         "size_bytes": size,
         "sha256": digest.hexdigest(),
     }
+
+
+def validate_provider_download_url(url: str, provider: str) -> None:
+    """Allow only HTTPS URLs on provider-owned hostnames; never follow redirects."""
+    from urllib.parse import urlsplit
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        raise MediaIngestError("Provider output must be a credential-free HTTPS URL")
+    if parsed.port not in (None, 443):
+        raise MediaIngestError("Provider output must use standard HTTPS")
+    if provider == "meshy":
+        allowed = host == "meshy.ai" or host.endswith(".meshy.ai")
+    else:
+        raise MediaIngestError("No trusted download host policy exists for this provider")
+    if not allowed:
+        raise MediaIngestError("Provider output host is not allowlisted")
+
+
+async def download_provider_asset(url: str, provider: str, destination: Path,
+                                 max_bytes: int = 2_000_000_000) -> dict:
+    """Download a trusted provider artifact without redirects and atomically store it."""
+    import httpx
+    validate_provider_download_url(url, provider)
+    suffix = destination.suffix.lower()
+    if suffix not in ALLOWED_ASSET_TYPES:
+        raise MediaIngestError("Unsupported destination asset extension")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".part")
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0),
+                                     follow_redirects=False) as client:
+            async with client.stream("GET", url, headers={"Accept": "*/*"}) as response:
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                expected = ALLOWED_ASSET_TYPES[suffix]
+                compatible = content_type == expected or content_type == "application/octet-stream"
+                if not compatible:
+                    raise MediaIngestError(f"Unexpected provider content type: {content_type or 'missing'}")
+                declared = response.headers.get("content-length")
+                if declared:
+                    try:
+                        if int(declared) > max_bytes:
+                            raise MediaIngestError("Provider asset exceeds configured maximum size")
+                    except ValueError as exc:
+                        raise MediaIngestError("Invalid provider content-length") from exc
+                with temporary.open("wb") as stream:
+                    async for chunk in response.aiter_bytes(1024 * 1024):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise MediaIngestError("Provider asset exceeds configured maximum size")
+                        digest.update(chunk)
+                        stream.write(chunk)
+        if size < 16:
+            raise MediaIngestError("Provider returned an unexpectedly small asset")
+        os.replace(temporary, destination)
+        return {"path": str(destination), "uri": destination.as_uri(),
+                "size_bytes": size, "sha256": digest.hexdigest(),
+                "content_type": ALLOWED_ASSET_TYPES[suffix]}
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
