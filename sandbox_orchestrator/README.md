@@ -52,6 +52,6 @@ Expose only through an HTTPS reverse proxy. `GET /health` checks configuration. 
 - The DockerWorkspace container is disposable, but the SDK API does not set per-container CPU/memory quotas or an egress allowlist. The VM, Docker daemon, and firewall must enforce them before exposing this endpoint.
 - The service serializes runs only within one process. Run a single replica until durable idempotency and run-state storage are implemented.
 - Only public repositories are supported. No GitHub credential is passed to the agent.
-- The patch is returned for review; it is not automatically pushed or opened as a PR.
+- The Render Workflow now forwards approved tasks to this service with an immutable commit SHA and request ID. The patch is returned for review; it is not automatically pushed or opened as a PR.
 - A timed-out client must not resubmit blindly. Check host logs and running Docker containers first.
 - Run the service on a VM isolated from production workloads. Docker daemon access is effectively host-level privilege; never mount the Docker socket into the agent container.
