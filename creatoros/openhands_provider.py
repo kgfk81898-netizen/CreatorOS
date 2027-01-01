@@ -27,7 +27,11 @@ def _endpoint() -> str:
         raise OpenHandsError("OpenHands URL must use HTTPS (HTTP is allowed only for localhost)")
     if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise OpenHandsError("OpenHands URL is invalid")
-    return raw
+    # Accept either the server root or the documented OpenAI client base URL (.../v1).
+    path = parsed.path.rstrip("/")
+    if path.endswith("/v1"):
+        path = path[:-3].rstrip("/")
+    return parsed._replace(path=path).geturl().rstrip("/")
 
 
 async def check_openhands() -> dict[str, str]:
@@ -123,4 +127,8 @@ async def run_maintenance_task(*, prompt: str, approved: bool) -> dict[str, str]
         raise OpenHandsError("OpenHands returned an unexpected response shape") from exc
     if not isinstance(content, str):
         raise OpenHandsError("OpenHands returned no text result")
-    return {"provider": "openhands", "status": "completed", "result": content}
+    result = {"provider": "openhands", "status": "completed", "result": content}
+    conversation_id = response.headers.get("X-OpenHands-ServerConversation-ID")
+    if conversation_id:
+        result["conversation_id"] = conversation_id
+    return result
