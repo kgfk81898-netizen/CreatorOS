@@ -415,7 +415,10 @@ async def list_shots(project_id: str):
                  "transition_out": s.transition_out, "edit_notes": s.edit_notes, "status": s.status,
                  "continuity_notes": s.continuity_notes, "character_ids": s.character_ids,
                  "reference_asset_ids": s.reference_asset_ids, "location_id": s.location_id,
-                 "prop_ids": s.prop_ids, "asset_url": s.asset_url} for s in shots]
+                 "prop_ids": s.prop_ids, "asset_url": s.asset_url,
+                 "provider_job_id": s.provider_job_id, "provider_name": s.provider_name,
+                 "provider_error": s.provider_error, "generation_approved": s.generation_approved,
+                 "estimated_cost_usd": s.estimated_cost_usd} for s in shots]
 
 @app.get("/projects/{project_id}/progress")
 async def project_progress(project_id: str):
