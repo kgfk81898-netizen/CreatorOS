@@ -3,8 +3,8 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from creatoros.openhands_provider import OpenHandsError, run_maintenance_task
 from creatoros.config import settings
+from creatoros.openhands_provider import OpenHandsError, run_maintenance_task
 
 
 @pytest.mark.asyncio
