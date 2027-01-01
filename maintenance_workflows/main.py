@@ -6,7 +6,6 @@ workspaces; this workflow does not grant it production credentials.
 """
 from __future__ import annotations
 
-import json
 import os
 from urllib.parse import urlsplit
 
@@ -85,7 +84,7 @@ def _agent_request(prompt: str, approved: bool) -> dict[str, str]:
     except (KeyError, IndexError, TypeError) as exc:
         raise RuntimeError("OpenHands returned an unexpected response shape") from exc
     if not isinstance(content, str):
-        raise RuntimeError("OpenHands returned no text result")
+        raise TypeError("OpenHands returned no text result")
     return {"provider": "openhands", "status": "completed", "result": content}
 
 
