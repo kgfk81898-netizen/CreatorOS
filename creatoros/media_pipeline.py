@@ -169,13 +169,13 @@ def write_srt(cues: list[dict], destination: Path) -> Path:
     lines, previous_start = [], -1
     for index, cue in enumerate(cues, 1):
         start, end = int(cue["start_ms"]), int(cue["end_ms"])
-        caption = str(cue["text"]).replace("\\r", " ").replace("\\n", " ").strip()
+        caption = str(cue["text"]).replace("\r", " ").replace("\n", " ").replace("\\r", " ").replace("\\n", " ").strip()
         if start < 0 or end <= start or start < previous_start or not caption or len(caption) > 1000:
             raise MediaIngestError("Invalid subtitle cue timing or text")
         previous_start = start
         lines.extend([str(index), f"{_srt_timestamp(start)} --> {_srt_timestamp(end)}", caption, ""])
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text("\\n".join(lines), encoding="utf-8")
+    destination.write_text("\n".join(lines), encoding="utf-8")
     return destination
 
 def build_audio_finish_command(video_path: Path, audio_paths: list[Path],
