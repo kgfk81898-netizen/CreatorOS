@@ -141,8 +141,25 @@ def _sandbox_request(
             response.raise_for_status()
             result = response.json()
     except httpx.TimeoutException as exc:
+        # Check persisted state; never resubmit an ambiguous agent request.
+        try:
+            with httpx.Client(timeout=10, follow_redirects=False) as status_client:
+                status_response = status_client.get(
+                    f"{base}/runs/{request_id}",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                )
+                status_response.raise_for_status()
+                saved = status_response.json()
+            if isinstance(saved, dict) and saved.get("status") == "completed":
+                saved_result = saved.get("result")
+                if isinstance(saved_result, dict) and saved_result.get("status") == "completed":
+                    return saved_result
+            if isinstance(saved, dict) and saved.get("status") == "failed":
+                raise RuntimeError("Sandbox run failed after timeout; inspect run status.")
+        except (httpx.HTTPError, ValueError):
+            pass
         raise RuntimeError(
-            "Sandbox outcome is unknown after timeout; inspect the orchestrator before retrying."
+            "Sandbox outcome remains unknown; inspect persisted run status before retrying."
         ) from exc
     except httpx.HTTPStatusError as exc:
         raise RuntimeError(f"Sandbox orchestrator rejected the request ({exc.response.status_code})") from exc
