@@ -294,3 +294,11 @@ Required next integration steps:
 3. Keep one orchestrator replica until cross-process execution locking and recovery for abandoned `running` rows are implemented.
 4. Define SQLite patch retention, backup, and cleanup; add human-reviewed PR creation only through a separate narrowly scoped GitHub App broker, never passing its token into the agent.
 5. Run end-to-end tests on a non-production test repository before enabling CreatorOS maintenance tasks.
+
+
+### Sandbox dependency security exception and mitigation
+
+- The OpenHands telemetry dependency `lmnr` pulls upstream `orjson` 3.13.0. The sandbox project now uses uv's `exclude-dependencies = ["orjson"]` and Trail of Bits' temporary `meteorjson[orjson]` import shim. CI verifies the shim resolves `orjson` imports to `meteorjson` and that the vulnerable upstream distribution is absent. This is temporary: Trail of Bits' announced maintenance window ends May 31, 2027; migrate away before then.
+- OpenHands SDK requires Pillow. The current upstream fix for CVE-2026-137940 is pinned by exact Git commit `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08` (Pillow `13.1.0.dev0`) because the PyPI 13.1.0 release is scheduled for January 2, 2027. pip-audit cannot audit this VCS development build against PyPI advisories, so CI runs the upstream regression for ImageMath `INT32_MIN / -1` and `INT32_MIN % -1` directly. Replace the VCS pin with the published 13.1.0 release and rerun the full audit when available.
+- The latest sandbox CI run passed the OpenHands SDK import check, meteorjson shim check, and 11 sandbox tests; pip-audit found no vulnerabilities among auditable installed packages, but reported Pillow `13.1.0.dev0` as not auditable from PyPI. The Pillow regression step is now mandatory and is being rerun after the lint corrections.
+- The Agent Server container image itself still requires a separate SBOM/image scan after its exact digest is selected. Host dependency checks do not prove the container image is clean.
