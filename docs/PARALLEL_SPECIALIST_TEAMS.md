@@ -63,3 +63,23 @@ If a specialist alias is empty, routing falls back to the existing creative or d
 - OpenTimelineIO is an editorial interchange format for clips, tracks, transitions, markers and timing; it references media files rather than embedding them. It should connect CreatorOS editorial decisions to NLEs, not be mistaken for a renderer.
 
 Official references: https://docs.comfy.org/development/comfyui-server/comms_routes ; https://fal.ai/docs/documentation/model-apis/inference/queue ; https://docs.dev.runwayml.com/guides/models/ ; https://elevenlabs.io/api ; https://opentimelineio.readthedocs.io/
+
+
+## Hosted Comfy Router integration
+
+CreatorOS now has a separate Comfy Router adapter in addition to the existing self-hosted ComfyUI workflow adapter. It exposes authenticated endpoints to:
+- list hosted models without running a generation;
+- fetch a model's OpenAPI input schema;
+- submit a model-native request to the durable queue;
+- poll request status and collect the native result.
+
+Configure `CREATOROS_COMFY_ROUTER_API_KEY` as a server-side secret. The model ID and request body must come from the live catalog/schema, not guessed fields. Each paid submission requires explicit approval and an idempotency key. If a submission times out, reuse the same key for the exact same request; do not create a new request until the original outcome is known. Poll according to `Retry-After`, collect within the provider retention window, and download expiring media URLs to durable storage.
+
+Endpoints:
+- `GET /integrations/comfy-router/models`
+- `GET /integrations/comfy-router/models/{provider}/{model}/schema`
+- `POST /integrations/comfy-router/models/submit`
+- `GET /integrations/comfy-router/models/{provider}/{model}/requests/{request_id}/status`
+- `GET /integrations/comfy-router/models/{provider}/{model}/requests/{request_id}`
+
+This is an API integration surface committed to the branch. It is not connected to a Comfy workspace until the secret is configured, and no generation was run while implementing it.
