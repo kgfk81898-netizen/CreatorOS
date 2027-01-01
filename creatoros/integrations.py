@@ -77,6 +77,17 @@ INTEGRATIONS: list[dict[str, Any]] = [
         "status": "oauth_connection_required",
     },
     {
+        "id": "comfy_router",
+        "name": "Comfy Router",
+        "category": "ai_media_routing",
+        "connection": "hosted_api",
+        "capabilities": ["model_catalog", "image_generation", "video_generation", "audio_generation", "3d_generation", "text_generation", "queued_jobs", "idempotent_submission"],
+        "env": ["CREATOROS_COMFY_ROUTER_API_KEY"],
+        "setup": "Uses Comfy's hosted model catalog and queued request API; model-native schemas must be read before submission. Every generation spends workspace credits and requires explicit approval plus an idempotency key.",
+        "docs": "https://docs.comfy.org/development/comfy-router/quickstart",
+        "status": "credential_required",
+    },
+    {
         "id": "comfyui",
         "name": "ComfyUI",
         "category": "generative_workflows",
