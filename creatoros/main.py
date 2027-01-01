@@ -65,6 +65,166 @@ async def integration_detail(integration_id: str):
         raise HTTPException(404, "Integration not found")
     return item
 
+class ResearchSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=600)
+    count: int = Field(default=10, ge=1, le=20)
+    country: str = Field(default="CA", min_length=2, max_length=2, pattern="^[A-Za-z]{2}$")
+    search_lang: str = Field(default="en", min_length=2, max_length=8, pattern="^[A-Za-z-]+$")
+    freshness: str | None = Field(default=None, pattern="^(pd|pw|pm|py)$")
+
+
+@app.get("/ai/models")
+async def ai_models(x_creatoros_key: str | None = Header(default=None)):
+    """Report configured model runtimes without exposing credentials or claiming reachability."""
+    _check_mcp_api_key(x_creatoros_key)
+    rows = [
+        {
+            "id": "litellm",
+            "provider": "LiteLLM",
+            "model": settings.litellm_model or None,
+            "task_model_aliases": {
+                "research": settings.litellm_model_research or None,
+                "writing": settings.litellm_model_writing or None,
+                "creative": settings.litellm_model_creative or None,
+                "planning": settings.litellm_model_planning or None,
+                "review": settings.litellm_model_review or None,
+            },
+            "configured": bool(settings.litellm_base_url.strip() and settings.litellm_model.strip()),
+            "credential_configured": bool(settings.litellm_api_key.strip()),
+            "capabilities": ["text_generation", "structured_json", "multi_provider_gateway"],
+            "verification": "configuration_only",
+        },
+        {
+            "id": "ollama",
+            "provider": "Ollama",
+            "model": settings.ollama_model,
+            "configured": bool(settings.ollama_base_url.strip()),
+            "credential_configured": True,
+            "capabilities": ["local_text_generation", "structured_json"],
+            "verification": "configuration_only",
+        },
+        {
+            "id": "mock",
+            "provider": "Deterministic Mock",
+            "model": "mock",
+            "configured": not bool(
+                settings.litellm_base_url.strip() and settings.litellm_model.strip()
+            ) and not bool(settings.ollama_base_url.strip()),
+            "credential_configured": True,
+            "capabilities": ["workflow_testing"],
+            "verification": "local_fallback",
+        },
+    ]
+    selected = (
+        "litellm" if rows[0]["configured"]
+        else "ollama" if rows[1]["configured"]
+        else "mock"
+    )
+    return {
+        "selected_provider": selected,
+        "selection_policy": "LiteLLM when configured, otherwise Ollama, otherwise deterministic mock",
+        "models": rows,
+        "note": "Configured does not mean reachable; runtime health checks are a separate step.",
+    }
+
+
+@app.get("/ai/models/health")
+async def ai_models_health(x_creatoros_key: str | None = Header(default=None)):
+    """Actively check configured model gateways without generating billable output."""
+    _check_mcp_api_key(x_creatoros_key)
+    import httpx
+
+    checks = []
+    timeout = httpx.Timeout(8, connect=3)
+    if settings.litellm_base_url.strip() and settings.litellm_model.strip():
+        base = settings.litellm_base_url.rstrip("/")
+        url = f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+        headers = {"Accept": "application/json"}
+        if settings.litellm_api_key.strip():
+            headers["Authorization"] = f"Bearer {settings.litellm_api_key.strip()}"
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.get(url, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+            models = data.get("data", []) if isinstance(data, dict) else []
+            checks.append({
+                "provider": "litellm",
+                "reachable": True,
+                "configured_model": settings.litellm_model,
+                "available_model_count": len(models) if isinstance(models, list) else None,
+            })
+        except (httpx.HTTPError, ValueError):
+            checks.append({
+                "provider": "litellm", "reachable": False,
+                "configured_model": settings.litellm_model,
+                "error": "Gateway health check failed; inspect gateway logs and credentials.",
+            })
+    if settings.ollama_base_url.strip():
+        url = f"{settings.ollama_base_url.rstrip('/')}/api/tags"
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.get(url)
+                response.raise_for_status()
+                data = response.json()
+            models = data.get("models", []) if isinstance(data, dict) else []
+            checks.append({
+                "provider": "ollama",
+                "reachable": True,
+                "configured_model": settings.ollama_model,
+                "available_model_count": len(models) if isinstance(models, list) else None,
+            })
+        except (httpx.HTTPError, ValueError):
+            checks.append({
+                "provider": "ollama", "reachable": False,
+                "configured_model": settings.ollama_model,
+                "error": "Ollama health check failed; verify the worker URL and model runtime.",
+            })
+    return {
+        "checks": checks,
+        "all_reachable": bool(checks) and all(item["reachable"] for item in checks),
+        "note": "Health checks do not generate content or consume model inference tokens.",
+    }
+
+
+@app.post("/research/context")
+async def research_context(
+    payload: ResearchSearchRequest,
+    x_creatoros_key: str | None = Header(default=None),
+):
+    """Retrieve Brave's extracted web context for grounded AI research."""
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.research_provider import BraveSearchProvider, ResearchProviderError
+    try:
+        return await BraveSearchProvider().context(payload.query)
+    except ResearchProviderError as exc:
+        message = str(exc)
+        status = 503 if "Set CREATOROS_BRAVE" in message else 502
+        raise HTTPException(status, message)
+
+
+@app.post("/research/search")
+async def research_search(
+    payload: ResearchSearchRequest,
+    x_creatoros_key: str | None = Header(default=None),
+):
+    """Search the public web and return source metadata; does not fetch page bodies."""
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.research_provider import BraveSearchProvider, ResearchProviderError
+    try:
+        return await BraveSearchProvider().search(
+            payload.query,
+            count=payload.count,
+            country=payload.country,
+            search_lang=payload.search_lang,
+            freshness=payload.freshness,
+        )
+    except ResearchProviderError as exc:
+        message = str(exc)
+        status = 503 if "Set CREATOROS_BRAVE" in message else 502
+        raise HTTPException(status, message)
+
+
 def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
     # MCP can control connected editors and paid tools; never expose these routes unauthenticated.
     if not settings.api_key or settings.api_key == "change-me":
@@ -415,7 +575,10 @@ async def list_shots(project_id: str):
                  "transition_out": s.transition_out, "edit_notes": s.edit_notes, "status": s.status,
                  "continuity_notes": s.continuity_notes, "character_ids": s.character_ids,
                  "reference_asset_ids": s.reference_asset_ids, "location_id": s.location_id,
-                 "prop_ids": s.prop_ids, "asset_url": s.asset_url} for s in shots]
+                 "prop_ids": s.prop_ids, "asset_url": s.asset_url,
+                 "provider_job_id": s.provider_job_id, "provider_name": s.provider_name,
+                 "provider_error": s.provider_error, "generation_approved": s.generation_approved,
+                 "estimated_cost_usd": s.estimated_cost_usd} for s in shots]
 
 @app.get("/projects/{project_id}/progress")
 async def project_progress(project_id: str):

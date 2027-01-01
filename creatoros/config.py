@@ -12,6 +12,17 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str = ""
     sync_api_key: str = ""
     runway_api_key: str = ""
+    brave_search_api_key: str = ""
+    brave_search_timeout_seconds: int = 20
+    litellm_base_url: str = ""
+    litellm_api_key: str = ""
+    litellm_model: str = ""
+    litellm_model_research: str = ""
+    litellm_model_writing: str = ""
+    litellm_model_creative: str = ""
+    litellm_model_planning: str = ""
+    litellm_model_review: str = ""
+    litellm_timeout_seconds: int = 180
     elevenlabs_model_id: str = "eleven_multilingual_v2"
     # Local agent inference: no provider API key or paid cloud account required.
     # Leave the URL empty to use the explicitly-labelled deterministic mock mode.

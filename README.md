@@ -418,3 +418,66 @@ credits are spent by importing a completed output.
 The ComfyUI server must be reachable from the CreatorOS backend. A server
 running only on the user's separate device is not automatically reachable;
 configure a secure local bridge or trusted HTTPS endpoint first.
+
+## Internet, model gateway and tool orchestration
+
+See [AI connectivity and orchestration architecture](docs/AI_CONNECTIVITY_ORCHESTRATION.md) for the planned research, model-routing, tool-registry, worker and approval layers.
+
+The integration catalog now includes planned entries for Brave Search, LiteLLM Proxy, ACP coding agents and a private creative worker. These entries are discovery metadata only: they do not mean the adapters or external connections are implemented. The current internet-search adapter, unified multi-model router, persistent orchestration ledger and authenticated worker bridge remain to be built and tested.
+
+## Internet research API
+
+Configure `CREATOROS_BRAVE_SEARCH_API_KEY` on the backend, then call
+`POST /research/search` with the `X-CreatorOS-Key` header and a JSON body:
+
+```json
+{
+  "query": "latest open source tools for cinematic 3D production",
+  "count": 10,
+  "country": "CA",
+  "search_lang": "en",
+  "freshness": "pm"
+}
+```
+
+Supported freshness values are `pd` (day), `pw` (week), `pm` (month) and
+`py` (year). The response stores normalized result URLs, titles, snippets and
+retrieval time. It is search metadata only: it does not fetch or verify full page
+content. A separate SSRF-safe page retrieval and source-verification service is
+required before research packs can claim full-page evidence. Keep the Brave key
+server-side; Brave requires it in the `X-Subscription-Token` header.
+
+## Multi-model gateway
+
+CreatorOS can now route specialist workflow tasks through an optional
+OpenAI-compatible LiteLLM Proxy. Configure `CREATOROS_LITELLM_BASE_URL`,
+`CREATOROS_LITELLM_MODEL`, and optionally `CREATOROS_LITELLM_API_KEY`.
+When both the gateway URL and model are set, the workflow runner selects
+LiteLLM first; otherwise it selects configured Ollama, then deterministic mock
+mode. Generated outputs remain drafts for human review.
+
+Authenticated `GET /ai/models` reports configured runtimes and the runner's
+selection policy. It deliberately reports `configuration_only`: it does not
+claim the gateway or local model is reachable until a separate health check is
+implemented. LiteLLM must be deployed and configured independently; CreatorOS
+does not provision provider accounts, API credits, or subscriptions.
+
+The authenticated `GET /ai/models/health` endpoint checks the configured
+LiteLLM `/v1/models` and/or Ollama `/api/tags` endpoints without generating
+content. This verifies endpoint reachability and reports the available model
+count; it does not prove that every configured model can successfully complete
+a generation request.
+
+LiteLLM can optionally route pipeline stages to separate model aliases using
+`CREATOROS_LITELLM_MODEL_RESEARCH`, `..._WRITING`, `..._CREATIVE`,
+`..._PLANNING` and `..._REVIEW`. Each unset alias falls back to
+`CREATOROS_LITELLM_MODEL`. These aliases must already exist in the LiteLLM
+gateway configuration; CreatorOS does not automatically provision model
+deployments.
+
+For agent-ready extracted evidence, use authenticated `POST /research/context`
+with the same request body. This calls Brave's LLM Context endpoint and returns
+extracted snippets with source URLs, titles and hostnames. It is better suited
+to grounded agent research than raw search snippets, but it still does not
+return complete page copies. Brave requires an active Search API plan and a
+server-side API key; check its current plan and billing terms before enabling it.
