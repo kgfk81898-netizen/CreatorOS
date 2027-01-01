@@ -187,6 +187,22 @@ async def ai_models_health(x_creatoros_key: str | None = Header(default=None)):
     }
 
 
+@app.post("/research/context")
+async def research_context(
+    payload: ResearchSearchRequest,
+    x_creatoros_key: str | None = Header(default=None),
+):
+    """Retrieve Brave's extracted web context for grounded AI research."""
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.research_provider import BraveSearchProvider, ResearchProviderError
+    try:
+        return await BraveSearchProvider().context(payload.query)
+    except ResearchProviderError as exc:
+        message = str(exc)
+        status = 503 if "Set CREATOROS_BRAVE" in message else 502
+        raise HTTPException(status, message)
+
+
 @app.post("/research/search")
 async def research_search(
     payload: ResearchSearchRequest,
