@@ -103,10 +103,11 @@ Separate the maintenance system from film-production agents:
 
 ## Operational constraints
 
-- GitHub scheduled workflows run from the default branch and may be delayed;
-  GitHub advises avoiding the top of the hour. The schedule in this workflow
-  uses minute 17. It will not become an hourly production schedule until this
-  workflow is merged into the default branch.
+- GitHub scheduled workflows run from the default branch and may be delayed.
+  A separate scheduler change (PR #23) adds the default-branch schedule and
+  explicitly checks out `work/production-hardening-2027-01`; the workflow in
+  this production branch handles push-triggered checks. The schedule uses
+  minute 17 to avoid the top of the hour.
 - No claim of 24/7 execution: a schedule starts a bounded job and exits.
 - The agent runtime must be separately hosted and monitored for continuous
   availability.
@@ -123,8 +124,7 @@ Separate the maintenance system from film-production agents:
 The branch now includes an authenticated OpenHands Agent Server adapter:
 
 - `GET /maintenance/openhands/health` performs a read-only liveness check.
-- `POST /maintenance/openhands/run` submits one task through the documented
-  OpenAI-compatible Chat Completions endpoint.
+- `POST /maintenance/openhands/dispatch` starts an approved durable Render Workflow run.
 - Both routes require the existing `X-CreatorOS-Key` application header.
 - Task execution requires `approved: true`, a configured backend API key,
   an HTTPS endpoint (HTTP only for localhost), and an OpenHands profile name
@@ -182,7 +182,8 @@ for the agent to finish.
 
 The repository change only declares the Workflow in the Blueprint. It has
 not been applied to the Render account. The account currently shows one
-CreatorOS web service and no existing Render Workflows. Review the Blueprint
+CreatorOS web service and no existing Render Workflows. The workflow service
+is only proposed in this branch and has not been provisioned. Review the Blueprint
 plan before approving it. Render Workflows bill for compute while runs execute
 and temporary retention of run inputs/outputs; the Flex plan has no idle
 compute charge, but runs and retained data are not free.
@@ -190,3 +191,14 @@ compute charge, but runs and retained data are not free.
 The OpenHands Agent Server itself still needs a separately secured deployment
 with Docker-isolated workspaces. Do not set the CreatorOS dispatch variables
 until that endpoint is reachable and its model profile is configured.
+
+
+## Branch and PR layout
+
+- The production integration is proposed in PR #22, targeting the Render
+  Blueprint's active branch `work/production-hardening-2027-01`.
+- Hourly scheduling is proposed separately in PR #23 targeting `main`,
+  because GitHub only runs scheduled workflows from the repository's default
+  branch. That scheduler checks out the active Render branch explicitly.
+- Neither PR has been merged. The Render Blueprint has not been synced, and no
+  new workflow resource or OpenHands server has been created.
