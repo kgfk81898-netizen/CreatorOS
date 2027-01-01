@@ -27,6 +27,7 @@ async def test_openhands_dispatch_requires_explicit_approval(monkeypatch):
                 prompt="Inspect a failing test",
                 approved=False,
                 request_id="maintenance-123",
+                commit_sha="a" * 40,
             ),
             "test-creatoros-key",
         )
@@ -69,7 +70,7 @@ async def test_openhands_dispatch_uses_render_idempotency_key(monkeypatch):
     }
     start_flow.assert_awaited_once_with(
         "creatoros-maintenance/creatoros_maintenance",
-        {"prompt": "Review the provider tests", "approved": True},
+        {"prompt": "Review the provider tests", "approved": True, "commit_sha": "a" * 40, "request_id": "maintenance-123"},
         idempotency_key="maintenance-123",
     )
 
