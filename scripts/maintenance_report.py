@@ -26,20 +26,24 @@ def dependency_summary() -> tuple[int, list[str]]:
         data = json.loads(raw)
     except json.JSONDecodeError:
         return 0, ["Dependency audit did not produce valid JSON; inspect the uploaded stderr."]
-    vulnerable = []
-    if isinstance(data, list):
-        for item in data:
-            if not isinstance(item, dict):
-                continue
-            vulns = item.get("vulns") or []
-            if vulns:
-                name = item.get("name", "unknown")
-                version = item.get("version", "unknown")
-                ids = ", ".join(
-                    str(v.get("id", "unknown")) for v in vulns if isinstance(v, dict)
-                )
-                vulnerable.append(f"- {name} {version}: {ids or 'vulnerability reported'}")
-    return len(vulnerable), vulnerable
+
+    # pip-audit's JSON manifest is an object containing a "dependencies" array.
+    dependencies = data.get("dependencies", []) if isinstance(data, dict) else data
+    vulnerable: list[str] = []
+    vulnerability_count = 0
+    for item in dependencies if isinstance(dependencies, list) else []:
+        if not isinstance(item, dict):
+            continue
+        vulns = item.get("vulns") or []
+        if vulns:
+            vulnerability_count += len(vulns)
+            name = item.get("name", "unknown")
+            version = item.get("version", "unknown")
+            ids = ", ".join(
+                str(v.get("id", "unknown")) for v in vulns if isinstance(v, dict)
+            )
+            vulnerable.append(f"- {name} {version}: {ids or 'vulnerability reported'}")
+    return vulnerability_count, vulnerable
 
 
 def lint_summary() -> tuple[int, list[str]]:
@@ -80,10 +84,10 @@ def main() -> None:
     print(f"| Ruff findings | {lint_count} |")
     print()
     print("## Dependency findings")
-    print("\n".join(vulnerabilities) if vulnerabilities else "No vulnerabilities were parsed from the audit output.")
+    print("\\n".join(vulnerabilities) if vulnerabilities else "No vulnerabilities were parsed from the audit output.")
     print()
     print("## Static-analysis findings (first 20)")
-    print("\n".join(lint_items) if lint_items else "No Ruff findings were parsed.")
+    print("\\n".join(lint_items) if lint_items else "No Ruff findings were parsed.")
     print()
     print("## Interpretation")
     print("- A non-zero pip-audit exit can mean vulnerabilities or an audit/network failure; inspect the JSON and stderr artifact.")
