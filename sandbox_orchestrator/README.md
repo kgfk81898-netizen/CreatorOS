@@ -50,7 +50,7 @@ Expose only through an HTTPS reverse proxy. `GET /health` checks configuration. 
 
 The dependency environment uses uv's `exclude-dependencies = ["orjson"]` plus the temporary `meteorjson[orjson]` compatibility shim because the OpenHands telemetry dependency `lmnr` pulls in vulnerable upstream `orjson`. Trail of Bits currently commits to maintaining meteorjson only through May 31, 2027, so this is a temporary bridge, not a permanent dependency choice. Migrate away from it before that date.
 
-As of January 1, 2027, the resolved OpenHands SDK dependency set also includes Pillow 13.0.0, which is affected by CVE-2026-137940. The Pillow maintainers have scheduled 13.1.0 for January 2, 2027; do not expose this service until the patched release is available, installed, and the dependency audit passes. The vulnerability concerns a crash in ImageMath integer division/modulo for crafted mode-I images; it is a real dependency finding even though the trigger is specific.
+As of January 1, 2027, Pillow 13.0.0 is affected by CVE-2026-137940. The orchestrator now pins Pillow to the official upstream fix commit `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08` (version `13.1.0.dev0`) until the scheduled 13.1.0 PyPI release on January 2, 2027. Replace this source pin with the published release as soon as it is available, then rerun the audit. The vulnerability concerns a crash in ImageMath integer division/modulo for crafted mode-I images; it is a real dependency finding even though the trigger is specific.
 
 ## Current limits — do not mistake this for production-ready isolation
 
