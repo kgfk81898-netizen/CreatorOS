@@ -131,3 +131,11 @@ Existing code includes an Ollama local provider, an MCP allowlist gateway, a cat
 - Authenticated `GET /ai/models` reports configured providers without exposing credentials.
 
 These are initial working integration surfaces, not the full target architecture. Brave search does not fetch full page bodies; LiteLLM configuration is not a reachability check; model routing currently selects one configured gateway model rather than choosing among task-specific models; and no persistent usage/budget ledger has been added yet.
+
+
+Additional implementation completed:
+- Brave LLM Context endpoint exposed as authenticated `POST /research/context`; returns bounded extracted snippets and source URLs from Brave's index without fetching arbitrary URLs.
+- LiteLLM supports task-specific model aliases for research, writing, creative planning, production planning and review, each falling back to the configured default model.
+- Authenticated `GET /ai/models/health` probes LiteLLM's model-list endpoint and Ollama's local model-list endpoint without generating billable inference output.
+
+Remaining limitations: research packs are not yet persisted as first-class database artifacts; no independent source corroboration or citation validation exists; task-specific aliases are configuration-driven and do not yet inspect model capability metadata; and no project-level token/cost budget enforcement exists.
