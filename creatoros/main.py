@@ -154,7 +154,7 @@ async def openhands_health(x_creatoros_key: str | None = Header(default=None)):
         raise HTTPException(502, str(exc))
 
 
-@app.post("/maintenance/openhands/run", status_code=202)
+@app.post("/maintenance/openhands/run")
 async def openhands_run(payload: OpenHandsRunRequest, x_creatoros_key: str | None = Header(default=None)):
     _check_mcp_api_key(x_creatoros_key)
     from creatoros.openhands_provider import OpenHandsError, run_maintenance_task
