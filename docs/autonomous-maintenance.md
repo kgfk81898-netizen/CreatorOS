@@ -148,6 +148,22 @@ OpenHands Agent Server has been provisioned and a model profile configured.
 Do not expose the Agent Server publicly without authentication, TLS, firewall
 restrictions, and Docker-isolated per-task workspaces.
 
+The OpenHands OpenAI-compatible gateway requires an LLM profile to be created
+on the Agent Server before dispatch. The configured model ID must be
+`openhands_<profile_name>` and must appear in `GET /v1/models`. The
+`CREATOROS_OPENHANDS_API_KEY` is the Agent Server **session API key** used
+for bearer authentication; it is not the LLM provider API key. The model
+provider credential belongs inside the Agent Server's protected LLM profile.
+Configure `OH_SESSION_API_KEYS_0` and a stable `OH_SECRET_KEY` on the Agent
+Server; without session keys the native server remains unauthenticated.
+
+The Chat Completions response may include
+`X-OpenHands-ServerConversation-ID`. CreatorOS preserves it as
+`conversation_id` in the completed workflow result for trace correlation and
+possible follow-up work. The Agent Server's own conversation persistence
+policy still applies; the OpenAI Responses `store: false` flag would not
+disable that underlying persistence.
+
 
 ## Durable execution through Render Workflows
 
@@ -166,7 +182,7 @@ flows; each task runs on its own provisioned instance.
 
 On the Render Workflow service:
 
-- `CREATOROS_OPENHANDS_BASE_URL` — HTTPS origin of the secured OpenHands Agent Server (without the `/v1` suffix).
+- `CREATOROS_OPENHANDS_BASE_URL` — HTTPS URL of the secured OpenHands Agent Server. Either the server root or the OpenAI-compatible base URL ending in `/v1` is accepted; CreatorOS normalizes the suffix.
 - `CREATOROS_OPENHANDS_API_KEY` — session key for that server.
 - `CREATOROS_OPENHANDS_MODEL` — configured profile, e.g. `openhands_maintenance`.
 
