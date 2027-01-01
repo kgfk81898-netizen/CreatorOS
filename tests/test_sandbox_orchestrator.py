@@ -6,8 +6,8 @@ from fastapi import HTTPException
 
 from sandbox_orchestrator.main import (
     RunRequest,
-    _configuration,
     _check_auth,
+    _configuration,
     create_run,
     get_run,
 )
