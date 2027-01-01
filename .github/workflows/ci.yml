@@ -2,9 +2,9 @@ name: CreatorOS CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'work/production-hardening-2027-01']
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/creative-copilot-video-studio-2027-01']
   schedule:
     - cron: "17 12 * * *"
 
