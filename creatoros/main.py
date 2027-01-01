@@ -73,6 +73,54 @@ class ResearchSearchRequest(BaseModel):
     freshness: str | None = Field(default=None, pattern="^(pd|pw|pm|py)$")
 
 
+@app.get("/ai/models")
+async def ai_models(x_creatoros_key: str | None = Header(default=None)):
+    """Report configured model runtimes without exposing credentials or claiming reachability."""
+    _check_mcp_api_key(x_creatoros_key)
+    rows = [
+        {
+            "id": "litellm",
+            "provider": "LiteLLM",
+            "model": settings.litellm_model or None,
+            "configured": bool(settings.litellm_base_url.strip() and settings.litellm_model.strip()),
+            "credential_configured": bool(settings.litellm_api_key.strip()),
+            "capabilities": ["text_generation", "structured_json", "multi_provider_gateway"],
+            "verification": "configuration_only",
+        },
+        {
+            "id": "ollama",
+            "provider": "Ollama",
+            "model": settings.ollama_model,
+            "configured": bool(settings.ollama_base_url.strip()),
+            "credential_configured": True,
+            "capabilities": ["local_text_generation", "structured_json"],
+            "verification": "configuration_only",
+        },
+        {
+            "id": "mock",
+            "provider": "Deterministic Mock",
+            "model": "mock",
+            "configured": not bool(
+                settings.litellm_base_url.strip() and settings.litellm_model.strip()
+            ) and not bool(settings.ollama_base_url.strip()),
+            "credential_configured": True,
+            "capabilities": ["workflow_testing"],
+            "verification": "local_fallback",
+        },
+    ]
+    selected = (
+        "litellm" if rows[0]["configured"]
+        else "ollama" if rows[1]["configured"]
+        else "mock"
+    )
+    return {
+        "selected_provider": selected,
+        "selection_policy": "LiteLLM when configured, otherwise Ollama, otherwise deterministic mock",
+        "models": rows,
+        "note": "Configured does not mean reachable; runtime health checks are a separate step.",
+    }
+
+
 @app.post("/research/search")
 async def research_search(
     payload: ResearchSearchRequest,
