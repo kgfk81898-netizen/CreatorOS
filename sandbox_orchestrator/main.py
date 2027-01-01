@@ -29,7 +29,6 @@ def _state_connection() -> sqlite3.Connection:
         raise RuntimeError("CREATOROS_SANDBOX_STATE_DB must not be empty")
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, mode=0o700, exist_ok=True)
-    os.chmod(parent, 0o700)
     connection = sqlite3.connect(path, timeout=10)
     if os.path.exists(path):
         os.chmod(path, 0o600)
