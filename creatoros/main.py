@@ -288,6 +288,66 @@ async def meshy_task_status(task_id: str, x_creatoros_key: str | None = Header(d
         raise HTTPException(502, str(exc))
 
 
+class ComfyRouterSubmitRequest(BaseModel):
+    model_id: str = Field(min_length=3, max_length=180, pattern="^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    payload: dict = Field(min_length=1)
+    approved: bool = False
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern="^[A-Za-z0-9._:-]+$")
+
+
+@app.get("/integrations/comfy-router/models")
+async def comfy_router_models(limit: int = 50, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, list_models
+    try:
+        return await list_models(limit=limit)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/schema")
+async def comfy_router_model_schema(provider: str, model: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_model_schema
+    try:
+        return await get_model_schema(f"{provider}/{model}")
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/integrations/comfy-router/models/submit", status_code=202)
+async def comfy_router_submit(payload: ComfyRouterSubmitRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, submit_model
+    try:
+        return await submit_model(payload.model_id, payload.payload, approved=payload.approved,
+                                  idempotency_key=payload.idempotency_key)
+    except ComfyRouterError as exc:
+        message = str(exc)
+        status = 403 if "approval" in message.lower() else 502
+        raise HTTPException(status, message)
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/requests/{request_id}/status")
+async def comfy_router_status(provider: str, model: str, request_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_request
+    try:
+        return await get_request(f"{provider}/{model}", request_id, collect=False)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/requests/{request_id}")
+async def comfy_router_collect(provider: str, model: str, request_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_request
+    try:
+        return await get_request(f"{provider}/{model}", request_id, collect=True)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
 class ComfyUIWorkflowRequest(BaseModel):
     workflow: dict = Field(min_length=1)
     approved: bool = False
