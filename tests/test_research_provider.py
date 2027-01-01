@@ -89,3 +89,35 @@ async def test_brave_search_maps_quota_errors(monkeypatch):
     FakeAsyncClient.response = FakeResponse({}, status_code=429)
     with pytest.raises(ResearchProviderError, match="quota limit"):
         await BraveSearchProvider().search("valid query")
+
+
+@pytest.mark.asyncio
+async def test_research_endpoint_requires_api_key_and_returns_search_pack(monkeypatch):
+    import httpx
+    from creatoros import main
+    from creatoros.research_provider import BraveSearchProvider
+
+    monkeypatch.setattr(main.settings, "api_key", "test-api-key")
+
+    async def fake_search(self, query, **kwargs):
+        return {
+            "provider": "brave",
+            "query": query,
+            "retrieved_at": "2026-12-31T00:00:00+00:00",
+            "count": 1,
+            "results": [{"title": "Source", "url": "https://example.com"}],
+        }
+
+    monkeypatch.setattr(BraveSearchProvider, "search", fake_search)
+    transport = httpx.ASGITransport(app=main.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        denied = await client.post("/research/search", json={"query": "test"})
+        assert denied.status_code == 401
+        response = await client.post(
+            "/research/search",
+            headers={"X-CreatorOS-Key": "test-api-key"},
+            json={"query": "test", "country": "CA"},
+        )
+    assert response.status_code == 200
+    assert response.json()["provider"] == "brave"
+    assert response.json()["results"][0]["url"] == "https://example.com"
