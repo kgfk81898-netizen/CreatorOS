@@ -1,4 +1,3 @@
-import pytest
 from fastapi.testclient import TestClient
 
 from creatoros.config import settings
@@ -8,27 +7,27 @@ from creatoros.main import app
 def test_health_remains_public_in_production(monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
-    with TestClient(app) as client:
-        response = client.get("/health")
+    client = TestClient(app)
+    response = client.get("/health")
     assert response.status_code == 200
 
 
 def test_private_api_rejects_missing_and_invalid_keys_in_production(monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
-    with TestClient(app) as client:
-        assert client.get("/agents").status_code == 401
-        assert client.get("/agents", headers={"X-CreatorOS-Key": "wrong"}).status_code == 401
+    client = TestClient(app)
+    assert client.get("/agents").status_code == 401
+    assert client.get("/agents", headers={"X-CreatorOS-Key": "wrong"}).status_code == 401
 
 
 def test_private_api_accepts_valid_owner_key_in_production(monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
-    with TestClient(app) as client:
-        response = client.get(
-            "/agents",
-            headers={"X-CreatorOS-Key": "test-secret-key-that-is-long-enough-123456"},
-        )
+    client = TestClient(app)
+    response = client.get(
+        "/agents",
+        headers={"X-CreatorOS-Key": "test-secret-key-that-is-long-enough-123456"},
+    )
     assert response.status_code == 200
     assert isinstance(response.json(), list)
 
