@@ -100,8 +100,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r sandbox_orchestrator/requirements.txt pytest pip-audit ruff
 
+      - name: Verify OpenHands SDK runtime imports
+        run: |
+          python -c "from openhands.sdk import LLM, Conversation; from openhands.tools.preset.default import get_default_agent; from openhands.workspace import DockerWorkspace"
+
       - name: Test sandbox security gates
         run: pytest -q tests/test_sandbox_orchestrator.py
+
+      - name: Trace vulnerable transitive dependencies
+        run: |
+          python -m pip show orjson pillow || true
 
       - name: Audit sandbox dependencies
         run: pip-audit -r sandbox_orchestrator/requirements.txt
