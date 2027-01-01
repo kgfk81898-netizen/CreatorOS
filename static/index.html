@@ -240,9 +240,10 @@ document.getElementById('researchForm').addEventListener('submit',async event=>{
 
 document.getElementById('createForm').addEventListener('submit',async event=>{
   event.preventDefault();
+  const formElement=event.currentTarget;
   const button=document.getElementById('submitProject');
   const message=document.getElementById('formMessage');
-  const form=new FormData(event.currentTarget);
+  const form=new FormData(formElement);
   const payload=Object.fromEntries(form.entries());
   payload.target_minutes=Number(payload.target_minutes);
   button.disabled=true;
@@ -250,8 +251,11 @@ document.getElementById('createForm').addEventListener('submit',async event=>{
   message.textContent='Preparing your production workspace…';
   try{
     const result=await api('/projects',{method:'POST',body:JSON.stringify(payload)});
+    if(!result || !result.project || !result.project.id){
+      throw new Error('The server response did not include the created production ID.');
+    }
+    formElement.reset();
     message.textContent='Production created. '+(result.tasks_created??'')+' workflow stages prepared.';
-    event.currentTarget.reset();
     await load();
     page('projects');
   }catch(error){
