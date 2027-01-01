@@ -424,3 +424,25 @@ configure a secure local bridge or trusted HTTPS endpoint first.
 See [AI connectivity and orchestration architecture](docs/AI_CONNECTIVITY_ORCHESTRATION.md) for the planned research, model-routing, tool-registry, worker and approval layers.
 
 The integration catalog now includes planned entries for Brave Search, LiteLLM Proxy, ACP coding agents and a private creative worker. These entries are discovery metadata only: they do not mean the adapters or external connections are implemented. The current internet-search adapter, unified multi-model router, persistent orchestration ledger and authenticated worker bridge remain to be built and tested.
+
+## Internet research API
+
+Configure `CREATOROS_BRAVE_SEARCH_API_KEY` on the backend, then call
+`POST /research/search` with the `X-CreatorOS-Key` header and a JSON body:
+
+```json
+{
+  "query": "latest open source tools for cinematic 3D production",
+  "count": 10,
+  "country": "CA",
+  "search_lang": "en",
+  "freshness": "pm"
+}
+```
+
+Supported freshness values are `pd` (day), `pw` (week), `pm` (month) and
+`py` (year). The response stores normalized result URLs, titles, snippets and
+retrieval time. It is search metadata only: it does not fetch or verify full page
+content. A separate SSRF-safe page retrieval and source-verification service is
+required before research packs can claim full-page evidence. Keep the Brave key
+server-side; Brave requires it in the `X-Subscription-Token` header.
