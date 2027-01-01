@@ -122,3 +122,28 @@ async def test_research_endpoint_requires_api_key_and_returns_search_pack(monkey
     assert response.status_code == 200
     assert response.json()["provider"] == "brave"
     assert response.json()["results"][0]["url"] == "https://example.com"
+
+
+@pytest.mark.asyncio
+async def test_brave_llm_context_returns_extracted_snippets_with_sources(monkeypatch):
+    monkeypatch.setattr(research_provider.settings, "brave_search_api_key", "test-secret")
+    monkeypatch.setattr(research_provider.httpx, "AsyncClient", FakeAsyncClient)
+    FakeAsyncClient.response = FakeResponse({
+        "grounding": {"generic": [{
+            "url": "https://example.com/research",
+            "title": "Research source",
+            "snippets": ["Extracted evidence paragraph"],
+        }]},
+        "sources": {
+            "https://example.com/research": {
+                "title": "Research source", "hostname": "example.com"
+            }
+        },
+    })
+
+    result = await BraveSearchProvider().context("research query")
+
+    assert result["mode"] == "llm_context"
+    assert result["source_count"] == 1
+    assert result["sources"][0]["snippets"] == ["Extracted evidence paragraph"]
+    assert FakeAsyncClient.last_call["url"].endswith("/res/v1/llm/context")
