@@ -102,3 +102,39 @@ def test_sandbox_request_posts_to_authenticated_orchestrator(monkeypatch):
     result = _sandbox_request("Review repository", True, "a" * 40, "request-123")
     assert result["patch"] == "diff"
     assert result["pushed"] is False
+
+
+def test_sandbox_request_recovers_completed_run_after_timeout(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("CREATOROS_SANDBOX_ORCHESTRATOR_URL", "https://sandbox.example.com")
+    monkeypatch.setenv("CREATOROS_SANDBOX_ORCHESTRATOR_API_KEY", "sandbox-secret")
+    saved_result = {"status": "completed", "patch": "saved patch", "pushed": False}
+    status_response = httpx.Response(
+        200,
+        json={"status": "completed", "result": saved_result},
+        request=httpx.Request("GET", "https://sandbox.example.com/runs/request-timeout"),
+    )
+
+    class FakeClient:
+        def __init__(self, timeout, follow_redirects):
+            self.timeout = timeout
+            assert follow_redirects is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, **kwargs):
+            raise httpx.ReadTimeout("client timed out")
+
+        def get(self, url, **kwargs):
+            assert url == "https://sandbox.example.com/runs/request-timeout"
+            assert kwargs["headers"]["Authorization"] == "Bearer sandbox-secret"
+            return status_response
+
+    monkeypatch.setattr("maintenance_workflows.main.httpx.Client", FakeClient)
+    result = _sandbox_request("Review repository", True, "a" * 40, "request-timeout")
+    assert result == saved_result
