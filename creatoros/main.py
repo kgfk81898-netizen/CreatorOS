@@ -139,6 +139,32 @@ async def comfyui_history(prompt_id: str, x_creatoros_key: str | None = Header(d
         raise HTTPException(502, str(exc))
 
 
+class OpenHandsDispatchRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=12000)
+    approved: bool = False
+    request_id: str = Field(min_length=8, max_length=120)
+
+
+@app.post("/maintenance/openhands/dispatch", status_code=202)
+async def openhands_dispatch(payload: OpenHandsDispatchRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    if payload.approved is not True:
+        raise HTTPException(403, "Agent execution requires explicit approval")
+    if not settings.render_api_key or not settings.render_workflow_slug:
+        raise HTTPException(503, "Durable maintenance workflow is not configured")
+    try:
+        from render import RenderAsync
+        client = RenderAsync(token=settings.render_api_key)
+        run = await client.workflows.start_flow(
+            settings.render_workflow_slug,
+            {"prompt": payload.prompt, "approved": True},
+            idempotency_key=payload.request_id,
+        )
+        return {"provider": "render_workflows", "status": str(run.status), "run_id": run.id}
+    except Exception as exc:
+        raise HTTPException(502, "Could not start the durable maintenance workflow: " + type(exc).__name__)
+
+
 class OpenHandsRunRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     approved: bool = False
