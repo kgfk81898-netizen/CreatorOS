@@ -49,8 +49,7 @@ def _reserve_run(request_id: str) -> bool:
 
 
 def _finish_run(request_id: str, *, status: str, result: dict[str, Any] | None = None, error_code: str | None = None) -> None:
-    with closing(_state_connection()) as connection:
-        with connection:
+    with closing(_state_connection()) as connection, connection:
             connection.execute(
                 "UPDATE runs SET status=?, updated_at=?, result_json=?, error_code=? WHERE request_id=?",
                 (status, time.time(), json.dumps(result) if result is not None else None, error_code, request_id),
