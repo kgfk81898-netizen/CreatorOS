@@ -6,6 +6,7 @@ returns a review patch, and has no GitHub write token or production credentials.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
@@ -41,19 +42,19 @@ def _state_connection() -> sqlite3.Connection:
 def _reserve_run(request_id: str) -> bool:
     now = time.time()
     with closing(_state_connection()) as connection, connection:
-            cursor = connection.execute(
-                "INSERT OR IGNORE INTO runs (request_id, status, created_at, updated_at) VALUES (?, 'running', ?, ?)",
-                (request_id, now, now),
-            )
-            return cursor.rowcount == 1
+        cursor = connection.execute(
+            "INSERT OR IGNORE INTO runs (request_id, status, created_at, updated_at) VALUES (?, 'running', ?, ?)",
+            (request_id, now, now),
+        )
+        return cursor.rowcount == 1
 
 
 def _finish_run(request_id: str, *, status: str, result: dict[str, Any] | None = None, error_code: str | None = None) -> None:
     with closing(_state_connection()) as connection, connection:
-            connection.execute(
-                "UPDATE runs SET status=?, updated_at=?, result_json=?, error_code=? WHERE request_id=?",
-                (status, time.time(), json.dumps(result) if result is not None else None, error_code, request_id),
-            )
+        connection.execute(
+            "UPDATE runs SET status=?, updated_at=?, result_json=?, error_code=? WHERE request_id=?",
+            (status, time.time(), json.dumps(result) if result is not None else None, error_code, request_id),
+        )
 
 
 def _read_run(request_id: str) -> dict[str, Any] | None:
@@ -64,7 +65,16 @@ def _read_run(request_id: str) -> dict[str, Any] | None:
         ).fetchone()
     if row is None:
         return None
-    return {"request_id": request_id, "status": row[0], "created_at": row[1], "updated_at": row[2], "result": json.loads(row[3]) if row[3] else None, "error_code": row[4]}
+    return {
+        "request_id": request_id,
+        "status": row[0],
+        "created_at": row[1],
+        "updated_at": row[2],
+        "result": json.loads(row[3]) if row[3] else None,
+        "error_code": row[4],
+    }
+
+
 _REPO_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$")
 _FORBIDDEN_NETWORKS = {"", "bridge", "host", "none"}
 
@@ -110,7 +120,6 @@ def _check_auth(authorization: str | None, expected: str) -> None:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing bearer token")
     supplied = authorization[7:].strip()
-    import hmac
     if not hmac.compare_digest(supplied, expected):
         raise HTTPException(401, "Invalid bearer token")
 
