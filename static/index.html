@@ -63,6 +63,13 @@
     .workflow-phase span{display:block;font-size:10px;color:#96a5ba}
     .workflow-phase .progress-track{height:6px;margin-top:8px}
     @media(max-width:600px){.workflow-phases{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+    .copilot-panel{border:1px solid #35425a;border-radius:20px;padding:18px;background:radial-gradient(ellipse at 100% 0%,rgba(111,100,202,.17),transparent 45%),linear-gradient(145deg,#141c2b,#101b25)}
+    .copilot-head{display:flex;justify-content:space-between;gap:14px;align-items:center}.copilot-head h3{margin:5px 0;font-size:18px}.copilot-head p{font-size:12px;color:#a6b3c6;margin:0;line-height:1.8}.copilot-orb{width:44px;height:44px;display:grid;place-items:center;border-radius:15px;background:linear-gradient(135deg,#a18af5,#70d7d1);color:#101526;font-size:24px}
+    .copilot-messages{display:flex;flex-direction:column;gap:9px;max-height:300px;overflow:auto;padding:14px 0}.copilot-bubble{max-width:90%;border-radius:14px;padding:11px 13px;font-size:13px;line-height:1.9;white-space:pre-wrap}.copilot-bubble.assistant{align-self:flex-start;background:#202b3c;color:#e8eef8}.copilot-bubble.user{align-self:flex-end;background:#30305a;color:#fff}
+    .copilot-compose{display:flex;gap:8px;align-items:flex-end}.copilot-compose textarea{flex:1;min-width:0}.copilot-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}.copilot-actions span{font-size:10px;color:#94a4b9}.copilot-actions button{font-size:11px;padding:9px 12px}
+    html[dir="rtl"] .copilot-panel{text-align:right}
+    @media(max-width:600px){.copilot-panel{padding:13px}.copilot-compose{align-items:stretch}.copilot-compose button{padding:10px}}
     @media(max-width:1050px){.app{grid-template-columns:210px minmax(0,1fr)}.project-grid,.integration-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-meta{display:none}}
     @media(max-width:760px){.app{display:block}aside{position:fixed;left:0;top:0;bottom:0;width:260px;height:100dvh;transform:translateX(-105%);transition:transform .25s;box-shadow:20px 0 60px #0008}aside.open{transform:translateX(0)}.mobile-menu{display:grid}.topbar{height:65px;margin-bottom:24px}main{padding:0 16px 40px}.hero{padding:27px 21px;min-height:290px}.stats{gap:8px}.stat{padding:12px}.stat strong{font-size:22px}.stat-top{font-size:10px}.project-grid,.integration-grid{grid-template-columns:1fr}.project-art{height:115px}.section-head{margin-top:26px}.quick-grid{grid-template-columns:1fr 1fr}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}}
     @media(max-width:390px){.stats{grid-template-columns:1fr}.quick-grid{grid-template-columns:1fr}.hero-actions button{width:100%}}
@@ -185,6 +192,12 @@
         <form id="createForm"><div class="form-grid">
           <div class="field full"><label for="title">اسم المشروع</label><input id="title" name="title" required maxlength="240" placeholder="لحن الجليد"></div>
           <div class="field full"><label for="brief">فكرة الفيلم</label><textarea id="brief" name="brief" placeholder="ما قصة الفيلم؟ من أبطاله؟ وما العالم الذي تدور فيه الأحداث؟"></textarea></div>
+          <div class="field full"><section class="copilot-panel" aria-label="المساعد الإبداعي">
+            <div class="copilot-head"><div><span class="eyebrow">CREATOROS AI</span><h3>رفيقك الإبداعي</h3><p>ناقش فكرتك، اطلب شرح أي خطوة، ودع المساعد يساعدك على بناء قصة أقوى.</p></div><span class="copilot-orb">✦</span></div>
+            <div id="copilotMessages" class="copilot-messages" aria-live="polite"><div class="copilot-bubble assistant">مرحباً! اكتب فكرتك كما هي، حتى لو كانت غير مكتملة. سأساعدك على تطويرها خطوة بخطوة، أو أشرح لك كيف تستخدم الاستوديو.</div></div>
+            <div class="copilot-compose"><textarea id="copilotInput" rows="2" placeholder="مثلاً: أريد فيلماً عن شخص يستيقظ في مدينة لا يتذكرها أحد..."></textarea><button class="primary" id="copilotSend" type="button">إرسال</button></div>
+            <div class="copilot-actions"><button type="button" class="secondary" id="applyCopilotBrief">استخدم الموجز المقترح في المشروع</button><span id="copilotStatus">يحتاج اتصال نموذج ذكاء اصطناعي من إعدادات الخادم.</span></div>
+          </section></div>
           <div class="field"><label for="format">نوع العمل</label><select id="format" name="format"><option value="feature_film">فيلم روائي طويل</option><option value="anime_film">فيلم أنمي</option><option value="animated_series">مسلسل رسوم متحركة</option><option value="short_film">فيلم قصير</option></select></div>
           <div class="field"><label for="minutes">مدة الفيلم بالدقائق</label><input id="minutes" name="target_minutes" type="number" min="1" max="300" value="90"></div>
           <div class="field full"><label for="style">الأسلوب البصري</label><select id="style" name="visual_style"><option value="cinematic_3d">ثلاثي الأبعاد سينمائي</option><option value="anime">أنمي</option><option value="2d_animation">رسوم ثنائية الأبعاد</option><option value="live_action">واقعي / تمثيل حي</option></select></div>
@@ -194,7 +207,7 @@
   </main>
 </div>
 <script>
-const state={projects:[],agents:[],integrations:[],activeProject:null,activeTasks:[],scenes:[],shots:[],characters:[],adminKey:""};
+const state={projects:[],agents:[],integrations:[],activeProject:null,activeTasks:[],scenes:[],shots:[],characters:[],adminKey:"",copilotConversation:[],copilotDeliverables:{}};
 async function api(path,options={}){const headers={'Content-Type':'application/json'};if(state.adminKey)headers['X-CreatorOS-Key']=state.adminKey;const response=await fetch(path,{...options,headers:{...headers,...(options.headers||{})}});if(!response.ok){let detail='Request failed ('+response.status+')';try{const data=await response.json();detail=data.detail||detail}catch{}throw new Error(detail)}return response.json()}
 function page(name){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===name));document.getElementById('crumbName').textContent=({overview:'Overview',projects:'Productions',integrations:'Tool Library',create:'New production',detail:'Production control room'})[name]||name;document.getElementById('sidebar').classList.remove('open');window.scrollTo({top:0,behavior:'smooth'});if(name==='create')setTimeout(()=>document.getElementById('title').focus(),80)}
 function goCreate(){page('create')}
@@ -280,6 +293,10 @@ document.getElementById('researchForm').addEventListener('submit',async event=>{
   }finally{button.disabled=false}
 });
 
+function addCopilotMessage(role,text){const host=document.getElementById('copilotMessages');const bubble=document.createElement('div');bubble.className='copilot-bubble '+role;bubble.textContent=text;host.append(bubble);host.scrollTop=host.scrollHeight}
+document.getElementById('copilotSend').addEventListener('click',async()=>{const input=document.getElementById('copilotInput');const message=input.value.trim();if(!message)return;const send=document.getElementById('copilotSend');const status=document.getElementById('copilotStatus');const title=document.getElementById('title').value;const brief=document.getElementById('brief').value;const format=document.getElementById('format').value;const style=document.getElementById('style').value;state.copilotConversation.push({role:'user',content:message});addCopilotMessage('user',message);input.value='';send.disabled=true;status.textContent='المساعد يفكر في تطوير فكرتك…';try{const result=await api('/ai/creative-assistant',{method:'POST',body:JSON.stringify({message,project_title:title,project_format:format,visual_style:style,brief,conversation:state.copilotConversation.slice(-10)})});const reply=result.reply||'لم يصل رد نصي.';state.copilotConversation.push({role:'assistant',content:reply});state.copilotDeliverables=result.deliverables||{};addCopilotMessage('assistant',reply);const draft=state.copilotDeliverables.brief_draft;if(draft)status.textContent='أعد المساعد موجزاً مطوراً. يمكنك تطبيقه على المشروع.';else status.textContent='يمكنك مواصلة الحوار أو طلب تطوير عنصر محدد.'}catch(error){status.textContent=error.message.includes('غير متصل')||error.message.includes('Set CREATOROS')?'المساعد غير متصل: يحتاج LiteLLM أو Ollama مضبوطاً على الخادم.':error.message;addCopilotMessage('assistant','تعذر الحصول على رد: '+error.message)}finally{send.disabled=false}});
+document.getElementById('copilotInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();document.getElementById('copilotSend').click()}});
+document.getElementById('applyCopilotBrief').addEventListener('click',()=>{const d=state.copilotDeliverables||{};const brief=d.brief_draft||[d.logline,d.genre,d.tone,d.world,d.protagonist,d.conflict,d.stakes,d.ending].filter(Boolean).join('\n\n');if(!brief){document.getElementById('copilotStatus').textContent='اطلب من المساعد صياغة موجز الفيلم أولاً.';return}document.getElementById('brief').value=brief;document.getElementById('copilotStatus').textContent='تم نقل الموجز إلى حقل فكرة الفيلم. راجعه قبل إنشاء المشروع.'});
 document.getElementById('createForm').addEventListener('submit',async event=>{
   event.preventDefault();
   const formElement=event.currentTarget;
