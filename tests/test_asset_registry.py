@@ -36,3 +36,31 @@ def test_inspect_project_asset_enforces_size_limit(tmp_path):
     (folder / "large.png").write_bytes(b"12345")
     with pytest.raises(MediaIngestError):
         inspect_project_asset("large.png", root, "project-1", max_bytes=4)
+
+
+from creatoros.asset_registry import validate_provider_download_url
+
+
+@pytest.mark.parametrize("url", [
+    "https://assets.meshy.ai/models/result.glb?signature=temporary",
+    "https://cdn.meshy.ai/result.glb",
+])
+def test_provider_download_accepts_meshy_https_hosts(url):
+    validate_provider_download_url(url, "meshy")
+
+
+@pytest.mark.parametrize("url", [
+    "http://assets.meshy.ai/result.glb",
+    "https://assets.meshy.ai.evil.example/result.glb",
+    "https://127.0.0.1/private.glb",
+    "https://user:pass@assets.meshy.ai/result.glb",
+    "https://assets.meshy.ai:8443/result.glb",
+])
+def test_provider_download_rejects_unsafe_urls(url):
+    with pytest.raises(MediaIngestError):
+        validate_provider_download_url(url, "meshy")
+
+
+def test_provider_download_rejects_unknown_provider():
+    with pytest.raises(MediaIngestError):
+        validate_provider_download_url("https://example.com/file.glb", "unknown")
