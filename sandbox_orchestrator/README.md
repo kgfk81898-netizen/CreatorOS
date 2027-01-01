@@ -16,6 +16,7 @@ The implementation follows the current OpenHands SDK DockerWorkspace / Conversat
 ## Runtime requirements
 
 - Linux VM dedicated to this service; Python 3.12+.
+- Pillow source-build prerequisites while the fixed upstream commit is used: `libjpeg-dev` and `zlib1g-dev` (install with the distribution package manager).
 - Docker Engine installed and available to the service account.
 - A **custom Docker network** named by `CREATOROS_DOCKER_NETWORK`, attached to an egress firewall/proxy policy. Do not use Docker's `bridge`, `host`, or `none` network directly.
 - Restrict VM-level CPU, memory, disk, process count, and outbound traffic. The SDK's DockerWorkspace does not itself expose all required resource-limit controls; enforce these at the VM/daemon/network layer.
