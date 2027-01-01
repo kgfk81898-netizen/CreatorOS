@@ -81,8 +81,16 @@ def test_audio_finish_rejects_invalid_parameters():
         build_audio_finish_command(Path("v"), [Path("a")], [0], [5.0], Path("o"))
 
 def test_write_srt_formats_and_sanitizes_caption_text(tmp_path):
-    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\\nthere"}],
+    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\nthere"}],
                        tmp_path / "subtitles.srt")
-    assert result.read_text(encoding="utf-8") == "1\\n00:00:01,500 --> 00:00:03,200\\nHello there\\n"
+    assert result.read_text(encoding="utf-8") == "1\n00:00:01,500 --> 00:00:03,200\nHello there\n"
     with pytest.raises(MediaIngestError):
         write_srt([{"start_ms": 2000, "end_ms": 1000, "text": "bad"}], tmp_path / "bad.srt")
+
+
+def test_write_srt_preserves_arabic_and_uses_real_srt_line_breaks(tmp_path):
+    result = write_srt([{"start_ms": 0, "end_ms": 2500, "text": "مرحبا\nبالعالم"}],
+                       tmp_path / "arabic.srt")
+    content = result.read_text(encoding="utf-8")
+    assert content == "1\n00:00:00,000 --> 00:00:02,500\nمرحبا بالعالم\n"
+    assert "\\n" not in content
