@@ -42,3 +42,24 @@ A catalog entry or a reachable MCP server is not proof that a provider account i
 ## Current implementation boundary
 
 The current code changes add specialist roles, a parallel dependency graph and a Temporal batch activity that executes up to six READY production-planning tasks concurrently. It preserves per-task review and the existing single-task activity for older workflow histories. This is a real orchestration change, but it does not yet connect Comfy MCP, Runway Media Router or the editor bridges automatically, nor does it make the current shot-generation pipeline a fully parallel media render farm. Those connectors require credentials, provider-specific adapters, health checks, archival and integration tests.
+
+
+## Model routing per department
+
+LiteLLM task routing now supports separate configured model aliases for:
+- visual design and character design: `CREATOROS_LITELLM_MODEL_VISUAL`
+- environment and location design: `CREATOROS_LITELLM_MODEL_ENVIRONMENT`
+- animation, storyboards, shot planning and shot production: `CREATOROS_LITELLM_MODEL_ANIMATION`
+- sound design, voice direction and music direction: `CREATOROS_LITELLM_MODEL_AUDIO`
+
+If a specialist alias is empty, routing falls back to the existing creative or default model. This keeps the deployment usable with one model while allowing teams to use different models when configured. The model list endpoint reports these aliases without exposing credentials.
+
+## Production connector details researched
+
+- ComfyUI exposes an HTTP prompt queue, history endpoints and WebSocket progress events. CreatorOS already has a guarded workflow submit/queue/history adapter; workflow submission requires explicit approval and uses only the configured ComfyUI endpoint.
+- fal's durable queue supports parallel submissions, status/result retrieval, cancellation and webhooks. Media jobs should be tracked independently from planning tasks and archived after completion.
+- Runway Dev now documents a multi-provider model catalog and router with quality, latency and cost preferences. CreatorOS catalogs it as a shared media-routing option; the direct Runway generation adapter remains distinct.
+- ElevenLabs exposes voice design, text-to-dialogue, sound effects, dubbing, music and word-level alignment. The sound department can use these capabilities, but each endpoint needs its own job schema and voice-rights checks.
+- OpenTimelineIO is an editorial interchange format for clips, tracks, transitions, markers and timing; it references media files rather than embedding them. It should connect CreatorOS editorial decisions to NLEs, not be mistaken for a renderer.
+
+Official references: https://docs.comfy.org/development/comfyui-server/comms_routes ; https://fal.ai/docs/documentation/model-apis/inference/queue ; https://docs.dev.runwayml.com/guides/models/ ; https://elevenlabs.io/api ; https://opentimelineio.readthedocs.io/
