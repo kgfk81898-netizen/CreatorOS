@@ -1,0 +1,46 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from creatoros.config import settings
+from creatoros.main import app
+
+
+def test_health_remains_public_in_production(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    with TestClient(app) as client:
+        response = client.get("/health")
+    assert response.status_code == 200
+
+
+def test_private_api_rejects_missing_and_invalid_keys_in_production(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    with TestClient(app) as client:
+        assert client.get("/agents").status_code == 401
+        assert client.get("/agents", headers={"X-CreatorOS-Key": "wrong"}).status_code == 401
+
+
+def test_private_api_accepts_valid_owner_key_in_production(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    with TestClient(app) as client:
+        response = client.get(
+            "/agents",
+            headers={"X-CreatorOS-Key": "test-secret-key-that-is-long-enough-123456"},
+        )
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
+
+
+def test_studio_unlock_and_research_handlers_are_registered_outside_project_submit():
+    from pathlib import Path
+
+    html = Path(__file__).resolve().parents[1].joinpath("static", "index.html").read_text(encoding="utf-8")
+    unlock = html.index("document.getElementById('unlockAI').onclick")
+    research = html.index("document.getElementById('researchForm').addEventListener")
+    create = html.index("document.getElementById('createForm').addEventListener")
+    assert unlock < create
+    assert research < create
+    assert "state.adminKey=key;" in html
+    assert "await load();" in html[unlock:create]
