@@ -474,3 +474,10 @@ LiteLLM can optionally route pipeline stages to separate model aliases using
 `CREATOROS_LITELLM_MODEL`. These aliases must already exist in the LiteLLM
 gateway configuration; CreatorOS does not automatically provision model
 deployments.
+
+For agent-ready extracted evidence, use authenticated `POST /research/context`
+with the same request body. This calls Brave's LLM Context endpoint and returns
+extracted snippets with source URLs, titles and hostnames. It is better suited
+to grounded agent research than raw search snippets, but it still does not
+return complete page copies. Brave requires an active Search API plan and a
+server-side API key; check its current plan and billing terms before enabling it.
