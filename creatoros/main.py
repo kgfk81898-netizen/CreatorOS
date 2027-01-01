@@ -444,7 +444,7 @@ async def openhands_dispatch(payload: OpenHandsDispatchRequest, x_creatoros_key:
             {"prompt": payload.prompt, "approved": True},
             idempotency_key=payload.request_id,
         )
-        return {"provider": "render_workflows", "status": str(run.status), "run_id": run.id}
+        return {"provider": "render_workflows", "status": getattr(run.status, "value", str(run.status)), "run_id": run.id}
     except (RenderError, ValueError, TypeError) as exc:
         raise HTTPException(502, "Could not start the durable maintenance workflow: " + type(exc).__name__)
 
