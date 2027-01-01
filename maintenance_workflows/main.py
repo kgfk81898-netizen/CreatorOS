@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import json
 import os
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
 
+import httpx
 from render import FlowContext, Retry, TaskContext, Workflows
 
 app = Workflows(default_timeout=3600, default_plan="flex")
@@ -55,26 +54,31 @@ def _agent_request(prompt: str, approved: bool) -> dict[str, str]:
             {"role": "user", "content": prompt},
         ],
     }
-    request = Request(
-        f"{base}/v1/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
     try:
-        with urlopen(request, timeout=1800) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"OpenHands rejected the request ({exc.code})") from exc
-    except (URLError, TimeoutError) as exc:
+        with httpx.Client(timeout=1800, follow_redirects=False) as client:
+            response = client.post(
+                f"{base}/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.TimeoutException as exc:
         # Do not retry: the remote agent may still be executing.
         raise RuntimeError(
-            "OpenHands outcome is unknown after a network/timeout failure; "
-            "inspect the agent run before resubmitting."
+            "OpenHands outcome is unknown after timeout; inspect the agent run before resubmitting."
         ) from exc
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"OpenHands rejected the request ({exc.response.status_code})") from exc
+    except httpx.HTTPError as exc:
+        raise RuntimeError(
+            "OpenHands outcome is unknown after a network failure; inspect the agent run before resubmitting."
+        ) from exc
+    except ValueError as exc:
+        raise RuntimeError("OpenHands returned invalid JSON") from exc
 
     try:
         content = data["choices"][0]["message"]["content"]
