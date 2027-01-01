@@ -303,13 +303,13 @@ A first standalone implementation now exists under `sandbox_orchestrator/`:
 - The service has no GitHub write credential and does not push, create PRs, merge, or deploy.
 - A separate Python 3.12 CI job now tests the service's security gates, audits its isolated dependencies, and lints the service.
 
-This implementation is **not deployed and is not yet connected to the Render Workflow**. It is deliberately restricted to public repositories in this first slice. The service currently serializes runs only within one process; it must run as a single replica until persistent idempotency/run-state storage is added. A client timeout is an unknown outcome and must not be blindly retried.
+This implementation is **not deployed**, but the Render Workflow code and Blueprint now call it over authenticated HTTPS and pass an immutable commit SHA plus the Render request id. It is deliberately restricted to public repositories in this first slice. Duplicate request IDs are blocked in memory, but run state is not persisted across service restarts; it must run as a single replica until durable idempotency/run-state storage is added. A client timeout is an unknown outcome and must not be blindly retried.
 
 The SDK's `DockerWorkspace` API does not expose all the required CPU/memory/process quotas or network egress policy as simple constructor settings. Enforce those controls at the dedicated VM, Docker daemon, and firewall/proxy layers before exposing the endpoint. Do not treat a Docker container alone as a complete hostile-code security boundary. Docker daemon access is host-level privilege for the orchestrator; the Docker socket must never be mounted inside the agent container.
 
 Required next integration steps:
 1. Deploy the orchestrator on a dedicated Linux VM with Docker Engine, a custom egress-filtered network, persistent host storage, TLS, and firewall restrictions.
 2. Pin and test the exact Agent Server image digest and install the service's Python 3.12 dependencies.
-3. Add Render Workflow request fields and authenticated HTTPS dispatch to this orchestrator, including immutable commit SHA and durable idempotency.
+3. Replace the current in-memory duplicate guard with durable idempotency and run-state storage before using multiple replicas or automatic retries.
 4. Add patch artifact retention and human-reviewed PR creation through a separate narrowly scoped GitHub App broker; never pass its token into the agent.
 5. Run end-to-end tests on a non-production test repository before enabling CreatorOS maintenance tasks.
