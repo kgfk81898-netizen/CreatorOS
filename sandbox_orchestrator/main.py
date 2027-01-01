@@ -6,10 +6,13 @@ returns a review patch, and has no GitHub write token or production credentials.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
+import sqlite3
 import threading
+import time
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -17,7 +20,38 @@ from pydantic import BaseModel, Field, SecretStr
 
 app = FastAPI(title="CreatorOS Sandbox Orchestrator", version="0.1.0")
 _run_lock = threading.Lock()
-_seen_requests: set[str] = set()
+
+
+def _state_connection() -> sqlite3.Connection:
+    path = os.environ.get("CREATOROS_SANDBOX_STATE_DB", "/var/lib/creatoros-sandbox/runs.sqlite3").strip()
+    if not path:
+        raise RuntimeError("CREATOROS_SANDBOX_STATE_DB must not be empty")
+    os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=10)
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=10000")
+    connection.execute("CREATE TABLE IF NOT EXISTS runs (request_id TEXT PRIMARY KEY, status TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, result_json TEXT, error_code TEXT)")
+    return connection
+
+
+def _reserve_run(request_id: str) -> bool:
+    now = time.time()
+    with _state_connection() as connection:
+        cursor = connection.execute("INSERT OR IGNORE INTO runs (request_id, status, created_at, updated_at) VALUES (?, 'running', ?, ?)", (request_id, now, now))
+        return cursor.rowcount == 1
+
+
+def _finish_run(request_id: str, *, status: str, result: dict[str, Any] | None = None, error_code: str | None = None) -> None:
+    with _state_connection() as connection:
+        connection.execute("UPDATE runs SET status=?, updated_at=?, result_json=?, error_code=? WHERE request_id=?", (status, time.time(), json.dumps(result) if result is not None else None, error_code, request_id))
+
+
+def _read_run(request_id: str) -> dict[str, Any] | None:
+    with _state_connection() as connection:
+        row = connection.execute("SELECT status, created_at, updated_at, result_json, error_code FROM runs WHERE request_id=?", (request_id,)).fetchone()
+    if row is None:
+        return None
+    return {"request_id": request_id, "status": row[0], "created_at": row[1], "updated_at": row[2], "result": json.loads(row[3]) if row[3] else None, "error_code": row[4]}
 _REPO_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$")
 _FORBIDDEN_NETWORKS = {"", "bridge", "host", "none"}
 
@@ -171,17 +205,37 @@ def create_run(
     if not _run_lock.acquire(blocking=False):
         raise HTTPException(409, "A sandbox run is already active")
     try:
-        if payload.request_id in _seen_requests:
-            raise HTTPException(409, "This request ID was already submitted; inspect the prior run before retrying")
-        _seen_requests.add(payload.request_id)
-        return _run_openhands(payload, config)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        # Do not return raw exception strings; SDK/Docker errors may contain secrets.
-        raise HTTPException(502, f"Sandbox run failed: {type(exc).__name__}") from exc
+        if not _reserve_run(payload.request_id):
+            raise HTTPException(409, "This request ID already exists; inspect GET /runs/{request_id} before retrying")
+        try:
+            result = _run_openhands(payload, config)
+            _finish_run(payload.request_id, status="completed", result=result)
+            return result
+        except Exception as exc:
+            _finish_run(payload.request_id, status="failed", error_code=type(exc).__name__)
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(502, f"Sandbox run failed: {type(exc).__name__}") from exc
     finally:
         _run_lock.release()
+
+
+@app.get("/runs/{request_id}")
+def get_run(request_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    try:
+        config = _configuration()
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    _check_auth(authorization, config["api_key"])
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{8,120}", request_id):
+        raise HTTPException(422, "Invalid request ID")
+    try:
+        run = _read_run(request_id)
+    except (OSError, sqlite3.Error) as exc:
+        raise HTTPException(503, "Sandbox run-state storage is unavailable") from exc
+    if run is None:
+        raise HTTPException(404, "Sandbox run was not found")
+    return run
 
 
 if __name__ == "__main__":
