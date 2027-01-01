@@ -31,11 +31,12 @@ async def test_openhands_requires_configured_profile(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_openhands_submits_approved_task(monkeypatch):
-    monkeypatch.setattr(settings, "openhands_base_url", "https://agent.example.com")
+    monkeypatch.setattr(settings, "openhands_base_url", "https://agent.example.com/v1")
     monkeypatch.setattr(settings, "openhands_api_key", "test-key")
     monkeypatch.setattr(settings, "openhands_model", "openhands_maintenance")
     response = httpx.Response(
         200,
+        headers={"X-OpenHands-ServerConversation-ID": "conversation-123"},
         json={"choices": [{"message": {"content": "Patch prepared; tests passed."}}]},
         request=httpx.Request("POST", "https://agent.example.com/v1/chat/completions"),
     )
@@ -50,7 +51,9 @@ async def test_openhands_submits_approved_task(monkeypatch):
     assert result["provider"] == "openhands"
     assert result["status"] == "completed"
     assert "tests passed" in result["result"]
+    assert result["conversation_id"] == "conversation-123"
     client.post.assert_awaited_once()
+    assert client.post.await_args.args[0] == "https://agent.example.com/v1/chat/completions"
 
 
 @pytest.mark.asyncio
