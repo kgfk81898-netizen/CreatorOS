@@ -290,6 +290,6 @@ The SDK's `DockerWorkspace` API does not expose all the required CPU/memory/proc
 Required next integration steps:
 1. Deploy the orchestrator on a dedicated Linux VM with Docker Engine, a custom egress-filtered network, persistent host storage, TLS, and firewall restrictions.
 2. Pin and test the exact Agent Server image digest and install the service's Python 3.12 dependencies.
-3. Replace the current in-memory duplicate guard with durable idempotency and run-state storage before using multiple replicas or automatic retries.
-4. Add patch artifact retention and human-reviewed PR creation through a separate narrowly scoped GitHub App broker; never pass its token into the agent.
+3. Keep one orchestrator replica until cross-process execution locking and recovery for abandoned `running` rows are implemented.
+4. Define SQLite patch retention, backup, and cleanup; add human-reviewed PR creation only through a separate narrowly scoped GitHub App broker, never passing its token into the agent.
 5. Run end-to-end tests on a non-production test repository before enabling CreatorOS maintenance tasks.
