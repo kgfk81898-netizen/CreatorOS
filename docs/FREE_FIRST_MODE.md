@@ -11,6 +11,7 @@ It exposes:
 - `POST /free-tools/tts`: anonymous Piper TTS through TTS.ai. Maximum 500 characters per request; provider currently documents 5,000 characters/day per source IP. No API key is sent. Free-tier audio is personal/non-commercial; do not use it for commercial distribution.
 - `GET /free-tools/tts/{uuid}`: poll the asynchronous job and receive its audio URL.
 - `GET /free-tools/assets/polyhaven`: browse up to 100 CC0 assets from Poly Haven. The product UI must visibly credit Poly Haven when using its live API; requests send a CreatorOS User-Agent.
+- `GET /free-tools/comfyui/capabilities`: inspect ComfyUI node types and installed model choices, and heuristically detect Wan/LTX/Hunyuan/SVD families without launching a generation job.
 
 ## Free local production stack
 
