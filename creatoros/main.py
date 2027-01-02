@@ -90,28 +90,6 @@ def _set_session(response: Response, token: str) -> None:
     )
 
 
-@asynccontextmanager
-async def _authenticated_user(request: Request):
-    token = request.cookies.get(SESSION_COOKIE, "")
-    claims = _session_claims(token) if token else None
-    if claims and claims[1] == "owner" and claims[0] == "admin":
-        request.state.user_id = "admin"
-        request.state.user_role = "owner"
-        yield
-        return
-    if claims:
-        async with SessionLocal() as session:
-            user = await session.get(User, claims[0])
-            if user and user.active and user.role == claims[1]:
-                request.state.user_id = user.id
-                request.state.user_role = user.role
-                yield
-                return
-    request.state.user_id = None
-    request.state.user_role = None
-    yield
-
-
 @app.middleware("http")
 async def protect_private_api(request: Request, call_next):
     path = request.url.path
@@ -140,7 +118,7 @@ async def protect_private_api(request: Request, call_next):
         if not user or not user.active or user.role != role:
             return JSONResponse(status_code=401, content={"detail": "Your account session is no longer valid"})
         request.state.user_id, request.state.user_role = user.id, user.role
-        if path.startswith("/projects/"):
+        if role != "owner" and path.startswith("/projects/"):
             project_id = path.split("/")[2] if len(path.split("/")) > 2 else ""
             project = await session.get(Project, project_id)
             if not project or project.owner_id != user.id:
@@ -683,7 +661,7 @@ async def list_projects(request: Request):
     async with SessionLocal() as session:
         query = select(Project).order_by(Project.created_at.desc())
         user_id = getattr(request.state, "user_id", None)
-        if user_id and user_id != "admin":
+        if user_id and user_id != "admin" and getattr(request.state, "user_role", None) != "owner":
             query = query.where(Project.owner_id == user_id)
         projects = (await session.scalars(query)).all()
         return [project_json(p) for p in projects]
