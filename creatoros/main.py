@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
-from creatoros.models import Project, ProductionTask
+from creatoros.models import Project, ProductionTask, User
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
@@ -34,44 +34,73 @@ SESSION_COOKIE = "creatoros_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 
 
-def _session_signature(expires_at: str) -> str:
-    import hashlib
-    import hmac
-    return hmac.new(settings.api_key.encode("utf-8"), expires_at.encode("ascii"), hashlib.sha256).hexdigest()
+def _session_signature(subject: str, expires_at: str) -> str:
+    import hashlib, hmac
+    return hmac.new(settings.api_key.encode("utf-8"), f"{subject}.{expires_at}".encode("ascii"), hashlib.sha256).hexdigest()
 
 
-def _valid_session(token: str) -> bool:
+def _make_session(subject: str) -> str:
+    import time
+    expires_at = str(int(time.time()) + SESSION_TTL_SECONDS)
+    return f"{subject}.{expires_at}.{_session_signature(subject, expires_at)}"
+
+
+def _valid_session(token: str) -> str | None:
+    import hmac, time
+    try:
+        subject, expires_at, signature = token.split(".", 2)
+        if not subject or not expires_at.isdigit() or int(expires_at) < int(time.time()):
+            return None
+        return subject if hmac.compare_digest(signature, _session_signature(subject, expires_at)) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _password_hash(password: str, salt: bytes | None = None) -> str:
+    import hashlib, os
+    salt = salt or os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310000)
+    return salt.hex() + "$" + digest.hex()
+
+
+def _password_ok(password: str, encoded: str) -> bool:
     import hmac
     try:
-        expires_at, signature = token.split(".", 1)
-        if not expires_at.isdigit() or int(expires_at) < int(__import__("time").time()):
-            return False
-        return hmac.compare_digest(signature, _session_signature(expires_at))
+        salt_hex, digest_hex = encoded.split("$", 1)
+        candidate = _password_hash(password, bytes.fromhex(salt_hex)).split("$", 1)[1]
+        return hmac.compare_digest(candidate, digest_hex)
     except (ValueError, TypeError):
         return False
 
 
 @app.middleware("http")
 async def protect_private_api(request: Request, call_next):
-    """Protect private routes with a legacy API key or a short-lived signed browser session."""
+    """Authenticate owner API-key sessions and ordinary user accounts."""
     path = request.url.path
-    if path in {"/", "/health", "/auth/session"} or path.startswith("/static/"):
+    if path in {"/", "/health", "/auth/session", "/auth/register", "/auth/login"} or path.startswith("/static/"):
         return await call_next(request)
     if settings.environment.lower() not in {"production", "staging"}:
         return await call_next(request)
-    if not settings.api_key or settings.api_key == "change-me":
-        return JSONResponse(status_code=503, content={"detail": "CreatorOS API authentication is not configured"})
     supplied = request.headers.get("X-CreatorOS-Key", "")
-    cookie = request.cookies.get(SESSION_COOKIE, "")
-    key_ok = bool(supplied) and secrets.compare_digest(supplied, settings.api_key)
-    session_ok = bool(cookie) and _valid_session(cookie)
-    if not key_ok and not session_ok:
+    owner_ok = bool(settings.api_key and settings.api_key != "change-me" and supplied and secrets.compare_digest(supplied, settings.api_key))
+    user_id = _valid_session(request.cookies.get(SESSION_COOKIE, ""))
+    if not owner_ok and not user_id:
         return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
-    if session_ok and not key_ok and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    request.state.user_id = None if owner_ok else user_id
+    request.state.is_owner = bool(owner_ok)
+    if user_id and request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin", "")
         if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
+    if user_id and path.startswith("/projects/"):
+        project_id = path.split("/")[2] if len(path.split("/")) > 2 else ""
+        if project_id:
+            async with SessionLocal() as db:
+                project = await db.get(Project, project_id)
+                if not project or project.owner_id != user_id:
+                    return JSONResponse(status_code=404, content={"detail": "Project not found"})
     return await call_next(request)
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/", include_in_schema=False)
@@ -94,36 +123,61 @@ def task_json(t: ProductionTask):
             "status": t.status, "depends_on": t.depends_on, "attempts": t.attempts,
             "checkpoint": t.checkpoint, "output_data": t.output_data, "error": t.error}
 
-class AuthSessionRequest(BaseModel):
-    api_key: str = Field(min_length=32, max_length=512)
+class AccountRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=10, max_length=128)
 
 
-@app.post("/auth/session")
-async def create_auth_session(payload: AuthSessionRequest, response: Response):
-    """Exchange the owner API key for a short-lived HttpOnly browser session."""
-    if not settings.api_key or settings.api_key == "change-me":
-        raise HTTPException(503, "CreatorOS authentication is not configured")
-    if not secrets.compare_digest(payload.api_key, settings.api_key):
-        raise HTTPException(401, "Invalid CreatorOS admin key")
-    import time
-    expires_at = str(int(time.time()) + SESSION_TTL_SECONDS)
-    token = expires_at + "." + _session_signature(expires_at)
+def _set_session_cookie(response: Response, subject: str) -> None:
     response.set_cookie(
-        key=SESSION_COOKIE, value=token, max_age=SESSION_TTL_SECONDS,
-        httponly=True, secure=True, samesite="strict", path="/",
+        key=SESSION_COOKIE, value=_make_session(subject), max_age=SESSION_TTL_SECONDS,
+        httponly=True, secure=True, samesite="lax", path="/",
     )
-    return {"authenticated": True, "expires_in": SESSION_TTL_SECONDS}
+
+
+@app.post("/auth/register", status_code=201)
+async def register_account(payload: AccountRequest, response: Response):
+    import re
+    email = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+        raise HTTPException(422, "Enter a valid email address")
+    if not settings.public_signup_enabled:
+        raise HTTPException(403, "Public registration is not enabled yet")
+    async with SessionLocal() as db:
+        if await db.scalar(select(User).where(User.email == email)):
+            raise HTTPException(409, "An account with this email already exists")
+        user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role="user")
+        db.add(user)
+        await db.commit()
+        _set_session_cookie(response, user.id)
+        return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
+
+
+@app.post("/auth/login")
+async def login_account(payload: AccountRequest, response: Response):
+    email = payload.email.strip().lower()
+    async with SessionLocal() as db:
+        user = await db.scalar(select(User).where(User.email == email))
+        if not user or not user.is_active or not _password_ok(payload.password, user.password_hash):
+            raise HTTPException(401, "Email or password is incorrect")
+        _set_session_cookie(response, user.id)
+        return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
 
 
 @app.get("/auth/session")
 async def auth_session_status(request: Request):
-    token = request.cookies.get(SESSION_COOKIE, "")
-    return {"authenticated": bool(token and _valid_session(token))}
+    subject = _valid_session(request.cookies.get(SESSION_COOKIE, ""))
+    if subject:
+        async with SessionLocal() as db:
+            user = await db.get(User, subject)
+            if user and user.is_active:
+                return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
+    return {"authenticated": False}
 
 
 @app.delete("/auth/session")
 async def delete_auth_session(response: Response):
-    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     return {"authenticated": False}
 
 
@@ -564,9 +618,9 @@ async def agents():
     return [{"key": a.key, "title": a.title, "responsibility": a.responsibility} for a in AGENTS.values()]
 
 @app.post("/projects", status_code=201)
-async def create_project(payload: ProjectCreate):
+async def create_project(payload: ProjectCreate, request: Request):
     async with SessionLocal() as session:
-        project = Project(id=str(uuid4()), **payload.model_dump())
+        project = Project(id=str(uuid4()), owner_id=getattr(request.state, "user_id", None), **payload.model_dump())
         session.add(project)
         await session.flush()
         tasks = await create_feature_pipeline(session, project)
@@ -574,9 +628,12 @@ async def create_project(payload: ProjectCreate):
         return {"project": project_json(project), "tasks_created": len(tasks)}
 
 @app.get("/projects")
-async def list_projects():
+async def list_projects(request: Request):
     async with SessionLocal() as session:
-        projects = (await session.scalars(select(Project).order_by(Project.created_at.desc()))).all()
+        query = select(Project).order_by(Project.created_at.desc())
+        if getattr(request.state, "user_id", None):
+            query = query.where(Project.owner_id == request.state.user_id)
+        projects = (await session.scalars(query)).all()
         return [project_json(p) for p in projects]
 
 @app.get("/projects/{project_id}")
