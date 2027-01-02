@@ -61,6 +61,7 @@ def run_checked(command: list[str], cwd: Path | None = None) -> None:
 def install_comfyui() -> None:
     if not COMFY_DIR.exists():
         run_checked(["git", "clone", "--depth", "1", "https://github.com/comfyanonymous/ComfyUI.git", str(COMFY_DIR)])
+    run_checked([sys.executable, "-m", "pip", "install", "requests", "huggingface_hub", "--disable-pip-version-check"])
     run_checked([sys.executable, "-m", "pip", "install", "-r", "requirements.txt", "--disable-pip-version-check"], cwd=COMFY_DIR)
 
 
@@ -174,7 +175,7 @@ def generate(job: dict) -> Path:
         if not history:
             continue
         status = history.get("status", {})
-        if status.get("status_str") == "error" or status.get("completed") is False and status.get("messages"):
+        if status.get("status_str") == "error":
             raise RuntimeError("ComfyUI generation failed: " + json.dumps(status, ensure_ascii=False)[:3000])
         outputs = history.get("outputs", {})
         videos = []
