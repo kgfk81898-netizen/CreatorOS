@@ -1,0 +1,49 @@
+"""Regression tests for the free-only deployment boundary."""
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from creatoros.free_app import app
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,method,payload",
+    [
+        ("/integrations/meshy/text-to-3d", "POST", {"prompt": "test"}),
+        ("/mcp/servers", "GET", None),
+        ("/projects/demo/shots/demo/generate", "POST", None),
+        ("/projects/demo/shots/demo/generation", "GET", None),
+        ("/projects/demo/shots/demo/approve-generation", "POST", {"estimated_cost_usd": 1}),
+    ],
+)
+async def test_paid_and_unrestricted_routes_are_blocked(path, method, payload):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.request(method, path, json=payload)
+    assert response.status_code == 403
+    assert response.json()["error"] == "This CreatorOS deployment is free-only."
+
+
+@pytest.mark.asyncio
+async def test_free_tools_status_is_available():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/free-tools")
+    assert response.status_code == 200
+    assert response.json()["policy"] == "free-only"
+
+@pytest.mark.asyncio
+async def test_paid_integration_detail_is_hidden():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/integrations/meshy")
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_integration_catalog_only_lists_free_local_tools():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/integrations")
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()["integrations"]}
+    assert "comfyui" in ids
+    assert "ollama" in ids
+    assert "meshy" not in ids
+    assert "fal" not in ids
