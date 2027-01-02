@@ -2,7 +2,7 @@ name: CreatorOS CI
 
 on:
   push:
-    branches: [main, 'feat/creative-copilot-video-studio-2027-01']
+    branches: [main, 'feat/creative-copilot-video-studio-2027-01', 'work/production-hardening-2027-01']
   pull_request:
     branches: [main, 'work/production-hardening-2027-01']
   schedule:
