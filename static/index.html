@@ -199,6 +199,22 @@
         <div class="section-head"><div><h2>فحص ComfyUI وOllama</h2><p>يتم الفحص من خادم CreatorOS وليس من هاتفك مباشرة.</p></div><button class="secondary" type="button" id="localCheck">فحص الاتصال</button></div>
         <div id="localStatus" class="integration-grid"><div class="empty">لم يتم فحص الخدمات بعد.</div></div>
         <div class="notice">اتصال ComfyUI لا يعني أن الفيديو جاهز. يجب تثبيت نموذج فيديو متوافق وnodes وسير عمل صحيح. خادم Render المجاني لا يوفر GPU للفيديو الثقيل؛ يلزم خادم GPU تملكه أو جهازك الخاص.</div>
+        <div class="section-head"><div><h2>مجموعة الذكاء الاصطناعي المجانية</h2><p>تبديل تلقائي بين مزوّدي النص المجانيين عند تعطل أحدهم. لا يوجد انتقال إلى خدمة مدفوعة.</p></div><button class="secondary" type="button" id="freeAIRefresh">فحص المزوّدين</button></div>
+        <div id="freeAIProviders" class="integration-grid"><div class="empty">اضغط فحص المزوّدين لمعرفة الخدمات المضبوطة.</div></div>
+        <div class="panel" style="margin-bottom:18px">
+          <div class="field">
+            <label for="freeAIPrompt">جرّب المساعد النصي</label>
+            <textarea id="freeAIPrompt" maxlength="12000" placeholder="اكتب فكرة فيلم أو اطلب تطوير مشهد أو سيناريو..."></textarea>
+            <button class="primary" type="button" id="freeAISubmit">إرسال إلى مجموعة الذكاء الاصطناعي</button>
+            <div class="message" id="freeAIStatus" role="status" aria-live="polite"></div>
+            <div class="integration" id="freeAIResult" hidden></div>
+          </div>
+          <small class="panel-sub">تحتاج إلى إضافة مفاتيح مزوّد واحد على الأقل في متغيرات بيئة CreatorOS. حالة المزوّد لا تعني نجاح الاتصال حتى ينفّذ طلب فعلي.</small>
+          <a href="https://developers.cloudflare.com/workers-ai/platform/pricing/" target="_blank" rel="noopener">Cloudflare Workers AI</a> ·
+          <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a> ·
+          <a href="https://console.groq.com/" target="_blank" rel="noopener">Groq</a> ·
+          <a href="https://openrouter.ai/" target="_blank" rel="noopener">OpenRouter</a>
+        </div>
         <div class="section-head"><div><h2>GPU مجاني عبر Kaggle</h2><p>أرسل مهمة إلى قائمة الانتظار ثم شغّل دفتر Kaggle عند رغبتك في توليد الفيديو.</p></div></div>
         <div class="form-grid">
           <div class="field">
@@ -213,7 +229,7 @@
             <button class="secondary" type="button" id="gpuTokenCreate">إنشاء / تدوير رمز Kaggle</button>
             <textarea id="gpuTokenValue" readonly hidden aria-label="Kaggle worker token"></textarea>
             <div class="message" id="gpuTokenStatus" role="status" aria-live="polite"></div>
-            <a href="https://github.com/kgfk81898-netizen/CreatorOS/raw/refs/heads/work/production-hardening-2027-01/notebooks/CreatorOS_Kaggle_Free_GPU_Worker.ipynb" target="_blank" rel="noopener">تنزيل دفتر CreatorOS الجاهز لـ Kaggle</a><br><a href="https://www.kaggle.com/code" target="_blank" rel="noopener">فتح Kaggle Notebooks</a>
+            <a href="https://github.com/kgfk81898-netizen/CreatorOS/raw/refs/heads/work/production-hardening-2027-01/notebooks/CreatorOS_Kaggle_Free_GPU_Worker.ipynb" target="_blank" rel="noopener">تنزيل دفتر CreatorOS الجاهز لـ Kaggle</a><br><a href="https://github.com/kgfk81898-netizen/CreatorOS/raw/refs/heads/work/production-hardening-2027-01/notebooks/CreatorOS_Colab_Free_GPU_Worker.ipynb" target="_blank" rel="noopener">تنزيل دفتر Colab الاحتياطي</a><br><a href="https://colab.research.google.com/" target="_blank" rel="noopener">فتح Google Colab</a><br><a href="https://www.kaggle.com/code" target="_blank" rel="noopener">فتح Kaggle Notebooks</a>
           </div>
         </div>
         <div class="section-head"><div><h2>مهام الفيديو</h2><p>تُحفظ النتائج في قاعدة بيانات CreatorOS وتُتاح للتنزيل من هنا.</p></div><button class="secondary" type="button" id="gpuRefresh">تحديث المهام</button></div>
