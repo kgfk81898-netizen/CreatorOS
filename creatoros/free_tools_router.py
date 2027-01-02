@@ -50,7 +50,7 @@ async def local_services_status():
     results = {}
     endpoints = {
         "comfyui": (settings.comfyui_base_url or os.getenv("CREATOROS_COMFYUI_BASE_URL", "")).strip().rstrip("/"),
-        "ollama": os.getenv("CREATOROS_OLLAMA_BASE_URL", "").strip().rstrip("/"),
+        "ollama": (settings.ollama_base_url or os.getenv("CREATOROS_OLLAMA_BASE_URL", "")).strip().rstrip("/"),
     }
     async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=2.0), follow_redirects=False) as client:
         for name, base in endpoints.items():
@@ -83,7 +83,7 @@ async def local_services_status():
 @router.get("/comfyui/capabilities")
 async def comfyui_capabilities():
     """Inspect ComfyUI's installed node types and model choices without submitting a job."""
-    base = os.getenv("CREATOROS_COMFYUI_BASE_URL", "").strip().rstrip("/")
+    base = (settings.comfyui_base_url or os.getenv("CREATOROS_COMFYUI_BASE_URL", "")).strip().rstrip("/")
     if not base:
         return {"configured": False, "connected": False, "message": "ComfyUI endpoint is not configured"}
     parsed = urlparse(base)
@@ -92,7 +92,7 @@ async def comfyui_capabilities():
     if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise HTTPException(400, "Remote ComfyUI endpoints must use HTTPS")
     headers = {}
-    token = os.getenv("CREATOROS_COMFYUI_API_TOKEN", "").strip()
+    token = (settings.comfyui_api_key or os.getenv("CREATOROS_COMFYUI_API_TOKEN", "") or os.getenv("CREATOROS_COMFYUI_API_KEY", "")).strip()
     if token:
         headers["Authorization"] = "Bearer " + token
     try:
