@@ -418,3 +418,15 @@ credits are spent by importing a completed output.
 The ComfyUI server must be reachable from the CreatorOS backend. A server
 running only on the user's separate device is not automatically reachable;
 configure a secure local bridge or trusted HTTPS endpoint first.
+
+
+## Long-running Cinema Workspace and versioned autosave
+
+CreatorOS includes a project-scoped workspace snapshot API for long design sessions. The editor can persist structured working state (active panel, selections, editor parameters, scene/shot working data and asset references) as immutable numbered revisions, reload the latest snapshot, browse recent revision metadata, and restore an earlier revision as a new revision. Autosave uses optimistic concurrency (expected_revision) to reject stale tabs rather than silently overwrite newer work. Each JSON snapshot is limited to 2 MB; image/video/audio binaries must live in the asset/media store and be referenced by URI, not embedded in snapshots.
+
+- GET /projects/{project_id}/workspace — latest snapshot (revision 0 means no save yet).
+- POST /projects/{project_id}/workspace/autosave — create next revision; body: expected_revision, snapshot, optional note.
+- GET /projects/{project_id}/workspace/versions?limit=30 — recent revision metadata.
+- POST /projects/{project_id}/workspace/restore/{revision}?expected_revision=N — restore a previous snapshot as a new revision.
+
+This is durable only to the extent that the configured database is durable and backed up. Render Free local filesystem is not a durable media archive; production deployment still needs persistent managed database/object storage. This API stores editor state and asset references, not actual media files, and does not yet provide a full 3D viewport or renderer.

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask
+from creatoros.models_workspace import WorkspaceRevision
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
@@ -1446,3 +1447,109 @@ async def archive_comfyui_image(project_id: str, prompt_id: str, payload: ComfyU
             raise
         except (ComfyUIError, MediaIngestError) as exc:
             raise HTTPException(502, str(exc))
+
+
+
+class WorkspaceAutosave(BaseModel):
+    expected_revision: int = Field(ge=0)
+    snapshot: dict
+    note: str = Field(default="Autosave", max_length=240)
+
+
+async def _latest_workspace_revision(session, project_id: str):
+    return await session.scalar(
+        select(WorkspaceRevision).where(WorkspaceRevision.project_id == project_id)
+        .order_by(WorkspaceRevision.revision.desc()).limit(1)
+    )
+
+
+def _workspace_revision_json(row):
+    return {"id": row.id, "revision": row.revision, "note": row.note,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "snapshot": row.snapshot}
+
+
+@app.get("/projects/{project_id}/workspace")
+async def get_workspace(project_id: str):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        row = await _latest_workspace_revision(session, project_id)
+        if not row:
+            return {"project_id": project_id, "revision": 0, "snapshot": {}, "saved": False}
+        return {"project_id": project_id, **_workspace_revision_json(row), "saved": True}
+
+
+@app.get("/projects/{project_id}/workspace/versions")
+async def list_workspace_versions(project_id: str, limit: int = 30):
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, "limit must be between 1 and 100")
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        rows = (await session.scalars(
+            select(WorkspaceRevision).where(WorkspaceRevision.project_id == project_id)
+            .order_by(WorkspaceRevision.revision.desc()).limit(limit)
+        )).all()
+        return {"project_id": project_id, "versions": [
+            {k: v for k, v in _workspace_revision_json(row).items() if k != "snapshot"}
+            for row in rows
+        ]}
+
+
+@app.post("/projects/{project_id}/workspace/autosave", status_code=201)
+async def autosave_workspace(project_id: str, payload: WorkspaceAutosave):
+    import json
+    from sqlalchemy.exc import IntegrityError
+    encoded = json.dumps(payload.snapshot, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 2_000_000:
+        raise HTTPException(413, "Workspace snapshot exceeds 2 MB; store media as assets and keep references here")
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        latest = await _latest_workspace_revision(session, project_id)
+        current_revision = latest.revision if latest else 0
+        if payload.expected_revision != current_revision:
+            raise HTTPException(409, {
+                "message": "Workspace changed since it was loaded. Fetch the latest revision before saving.",
+                "expected_revision": payload.expected_revision, "latest_revision": current_revision,
+            })
+        row = WorkspaceRevision(id=str(uuid4()), project_id=project_id,
+            revision=current_revision + 1, snapshot=payload.snapshot, note=payload.note)
+        session.add(row)
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            raise HTTPException(409, "A concurrent save created a newer revision. Reload before saving.")
+        await session.refresh(row)
+        return {"project_id": project_id, **_workspace_revision_json(row), "saved": True}
+
+
+@app.post("/projects/{project_id}/workspace/restore/{revision}", status_code=201)
+async def restore_workspace_revision(project_id: str, revision: int, expected_revision: int = 0):
+    from sqlalchemy.exc import IntegrityError
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        latest = await _latest_workspace_revision(session, project_id)
+        current_revision = latest.revision if latest else 0
+        if expected_revision != current_revision:
+            raise HTTPException(409, {
+                "message": "Workspace changed since it was loaded. Fetch the latest revision before restoring.",
+                "expected_revision": expected_revision, "latest_revision": current_revision,
+            })
+        source = await session.scalar(select(WorkspaceRevision).where(
+            WorkspaceRevision.project_id == project_id, WorkspaceRevision.revision == revision))
+        if not source:
+            raise HTTPException(404, "Workspace revision not found")
+        row = WorkspaceRevision(id=str(uuid4()), project_id=project_id,
+            revision=current_revision + 1, snapshot=source.snapshot, note=f"Restored from revision {revision}")
+        session.add(row)
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            raise HTTPException(409, "A concurrent save created a newer revision. Reload before restoring.")
+        await session.refresh(row)
+        return {"project_id": project_id, **_workspace_revision_json(row), "saved": True}
