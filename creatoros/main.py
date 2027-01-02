@@ -1003,10 +1003,15 @@ async def generate_shot(project_id: str, shot_id: str):
         # Provider credentials belong to the CreatorOS server, never to the
         # signed-in user. Prefer the configured fal queue endpoint; use Luma
         # automatically when fal is not configured and the shot fits Ray 3.2.
-        fal_ready = bool(settings.fal_key.strip() and settings.fal_video_endpoint.strip())
-        luma_ready = bool(settings.luma_api_key.strip())
+        from creatoros.media_provider_selection import select_video_provider
+        selection = select_video_provider(
+            fal_key=settings.fal_key,
+            fal_video_endpoint=settings.fal_video_endpoint,
+            luma_api_key=settings.luma_api_key,
+            duration_seconds=shot.duration_seconds,
+        )
         try:
-            if fal_ready:
+            if selection and selection.name == "fal":
                 provider = FalQueueProvider()
                 job = await provider.submit({"prompt": prompt, "duration": shot.duration_seconds})
                 shot.provider_job_id = job["request_id"]
@@ -1014,7 +1019,7 @@ async def generate_shot(project_id: str, shot_id: str):
                 shot.provider_response_url = job["response_url"]
                 shot.provider_name = "fal"
                 provider_name = "fal"
-            elif luma_ready:
+            elif selection and selection.name == "luma_ray_3_2":
                 from creatoros.luma_provider import LumaRay32Provider, build_ray32_payload
                 if shot.duration_seconds not in (5, 10):
                     raise HTTPException(422, "No configured provider supports this shot duration; choose 5 or 10 seconds for the available Luma fallback")
