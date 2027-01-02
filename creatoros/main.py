@@ -87,6 +87,11 @@ async def protect_private_api(request: Request, call_next):
     if not owner_ok and not user_id:
         return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
     owner_session = user_id == "owner"
+    if user_id and not owner_session:
+        async with SessionLocal() as db:
+            account = await db.get(User, user_id)
+            if not account or not account.is_active:
+                return JSONResponse(status_code=401, content={"detail": "Account is inactive or no longer exists"})
     request.state.user_id = None if owner_ok or owner_session else user_id
     request.state.is_owner = bool(owner_ok or owner_session)
     if user_id and not owner_session and request.method not in {"GET", "HEAD", "OPTIONS"}:
