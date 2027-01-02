@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
-from creatoros.models import Project, ProductionTask
+from creatoros.models import Project, ProductionTask, User
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
@@ -33,44 +33,70 @@ app = FastAPI(title="CreatorOS API", version="0.3.0", lifespan=lifespan)
 SESSION_COOKIE = "creatoros_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 
+def _session_signature(subject: str, expires_at: str) -> str:
+    import hashlib, hmac
+    return hmac.new(settings.api_key.encode(), (subject + ':' + expires_at).encode(), hashlib.sha256).hexdigest()
 
-def _session_signature(expires_at: str) -> str:
-    import hashlib
-    import hmac
-    return hmac.new(settings.api_key.encode("utf-8"), expires_at.encode("ascii"), hashlib.sha256).hexdigest()
-
+def _session_subject(token: str) -> str | None:
+    import hmac, time
+    try:
+        subject, expires_at, signature = token.split('.', 2)
+        if not expires_at.isdigit() or int(expires_at) < int(time.time()): return None
+        return subject if hmac.compare_digest(signature, _session_signature(subject, expires_at)) else None
+    except (ValueError, TypeError): return None
 
 def _valid_session(token: str) -> bool:
-    import hmac
+    return _session_subject(token) is not None
+
+def _password_hash(password: str) -> str:
+    import hashlib, secrets
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 310000)
+    return salt.hex() + '$' + digest.hex()
+
+def _password_ok(password: str, stored: str) -> bool:
+    import hashlib, hmac
     try:
-        expires_at, signature = token.split(".", 1)
-        if not expires_at.isdigit() or int(expires_at) < int(__import__("time").time()):
-            return False
-        return hmac.compare_digest(signature, _session_signature(expires_at))
-    except (ValueError, TypeError):
-        return False
+        salt, digest = stored.split('$', 1)
+        actual = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), 310000).hex()
+        return hmac.compare_digest(actual, digest)
+    except (ValueError, TypeError): return False
 
+def _set_user_cookie(response: Response, user_id: str) -> None:
+    import time
+    expires = str(int(time.time()) + SESSION_TTL_SECONDS)
+    response.set_cookie(SESSION_COOKIE, user_id + '.' + expires + '.' + _session_signature(user_id, expires),
+                        max_age=SESSION_TTL_SECONDS, httponly=True, secure=True, samesite='lax', path='/')
 
-@app.middleware("http")
+@app.middleware('http')
 async def protect_private_api(request: Request, call_next):
-    """Protect private routes with a legacy API key or a short-lived signed browser session."""
     path = request.url.path
-    if path in {"/", "/health", "/auth/session"} or path.startswith("/static/"):
+    if path in {'/', '/health', '/auth/session', '/auth/register', '/auth/login'} or path.startswith('/static/'):
         return await call_next(request)
-    if settings.environment.lower() not in {"production", "staging"}:
+    if settings.environment.lower() not in {'production', 'staging'}: return await call_next(request)
+    if not settings.api_key or settings.api_key == 'change-me':
+        return JSONResponse(status_code=503, content={'detail': 'CreatorOS server authentication is not configured'})
+    supplied = request.headers.get('X-CreatorOS-Key', '')
+    if supplied and secrets.compare_digest(supplied, settings.api_key):
+        request.state.user_id = None; request.state.user_role = 'owner'
         return await call_next(request)
-    if not settings.api_key or settings.api_key == "change-me":
-        return JSONResponse(status_code=503, content={"detail": "CreatorOS API authentication is not configured"})
-    supplied = request.headers.get("X-CreatorOS-Key", "")
-    cookie = request.cookies.get(SESSION_COOKIE, "")
-    key_ok = bool(supplied) and secrets.compare_digest(supplied, settings.api_key)
-    session_ok = bool(cookie) and _valid_session(cookie)
-    if not key_ok and not session_ok:
-        return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
-    if session_ok and not key_ok and request.method not in {"GET", "HEAD", "OPTIONS"}:
-        origin = request.headers.get("origin", "")
-        if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
-            return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
+    subject = _session_subject(request.cookies.get(SESSION_COOKIE, ''))
+    if not subject: return JSONResponse(status_code=401, content={'detail': 'Sign in to CreatorOS to continue'})
+    async with SessionLocal() as session:
+        user = await session.get(User, subject)
+        if not user or not user.is_active: return JSONResponse(status_code=401, content={'detail': 'Account is unavailable'})
+        request.state.user_id = user.id; request.state.user_role = user.role
+        import re
+        match = re.search(r'/projects/([^/]+)', path)
+        if match:
+            project = await session.get(Project, match.group(1))
+            if not project: return JSONResponse(status_code=404, content={'detail': 'Project not found'})
+            if user.role != 'owner' and project.owner_id != user.id:
+                return JSONResponse(status_code=404, content={'detail': 'Project not found'})
+    if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
+        origin = request.headers.get('origin', '')
+        if not origin or origin.rstrip('/') != str(request.base_url).rstrip('/'):
+            return JSONResponse(status_code=403, content={'detail': 'Cross-origin request blocked'})
     return await call_next(request)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
