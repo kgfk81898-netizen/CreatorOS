@@ -62,6 +62,9 @@ def test_account_registration_and_login(monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(settings, "public_signup_enabled", True)
     monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    import asyncio
+    from creatoros.db import init_db
+    asyncio.run(init_db())
     client = TestClient(app, base_url="https://testserver")
     registered = client.post("/auth/register", json={"email": "film@example.com", "password": "correct-horse-battery-staple"})
     assert registered.status_code == 201
