@@ -43,3 +43,16 @@ def test_studio_unlock_and_research_handlers_are_registered_outside_project_subm
     assert research < create
     assert "state.adminKey=key;" not in html
     assert "await load();" in html[unlock:create]
+
+
+def test_browser_session_login_and_logout(monkeypatch):
+    monkeypatch.setattr(settings, 'environment', 'production')
+    monkeypatch.setattr(settings, 'api_key', 'test-secret-key-that-is-long-enough-123456')
+    client = TestClient(app, base_url='https://testserver')
+    login = client.post('/auth/session', json={'api_key': 'test-secret-key-that-is-long-enough-123456'})
+    assert login.status_code == 200
+    assert 'httponly' in login.headers['set-cookie'].lower()
+    assert 'secure' in login.headers['set-cookie'].lower()
+    assert client.get('/agents').status_code == 200
+    assert client.delete('/auth/session').status_code == 200
+    assert client.get('/agents').status_code == 401
