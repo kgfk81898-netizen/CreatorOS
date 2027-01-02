@@ -68,7 +68,7 @@ def configured_providers() -> list[Provider]:
         ),
     }
     order = [item.strip().lower() for item in _env(
-        "CREATOROS_FREE_AI_PROVIDER_ORDER", "cloudflare,gemini,groq,openrouter"
+        "CREATOROS_FREE_AI_PROVIDER_ORDER", "cloudflare,gemini,groq,cohere,openrouter"
     ).split(",") if item.strip()]
     result: list[Provider] = []
     for provider_id in order:
