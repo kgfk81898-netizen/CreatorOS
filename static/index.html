@@ -40,7 +40,33 @@
       <div class="notice">Media generation is disabled until a provider API key and model endpoint are configured. The current mock mode does not spend credits or create video.</div>
     </section>
   </div>
-  <section class="card" style="margin-top:18px"><h2>Production principles</h2><div class="row"><div style="flex:1;min-width:210px"><b>Durable work</b><small class="sub">Projects are split into resumable stages rather than one fragile long request.</small></div><div style="flex:1;min-width:210px"><b>Continuity first</b><small class="sub">Character, location, prop and shot references are tracked across scenes.</small></div><div style="flex:1;min-width:210px"><b>Human approval</b><small class="sub">Generated media remains in review until accepted.</small></div></div></section>
+
+  <section class="card" dir="rtl" style="margin-top:18px;text-align:right">
+    <h2>الأدوات المجانية المتاحة</h2>
+    <p class="sub">هذه الأدوات لا تتطلب اشتراكاً مدفوعاً. بعضها يعمل بحصة مجانية، وبعضها يحتاج تثبيته وربطه على جهازك أو خادمك.</p>
+    <div class="grid">
+      <div>
+        <label for="ttsText">تحويل النص العربي إلى صوت</label>
+        <textarea id="ttsText" maxlength="500" placeholder="اكتب نصاً لا يتجاوز 500 حرف..."></textarea>
+        <div class="row"><button id="ttsSubmit">إنشاء الصوت مجاناً</button><span id="ttsStatus" class="sub" style="margin:18px 0 0"></span></div>
+        <div id="ttsResult" class="item" hidden></div>
+        <small class="sub">حد المزود: 500 حرف للطلب و5,000 حرف يومياً لكل عنوان IP. الاستخدام المجاني شخصي وغير تجاري وفق شروط المزود.</small>
+      </div>
+      <div>
+        <label for="assetType">البحث عن أصول ثلاثية الأبعاد وبيئات</label>
+        <select id="assetType"><option value="all">كل الأصول</option><option value="models">نماذج 3D</option><option value="textures">خامات</option><option value="hdris">إضاءة HDRI</option></select>
+        <button id="assetSearch">البحث في Poly Haven</button>
+        <div id="assetStatus" class="sub" style="margin-top:10px"></div>
+        <div id="assetResults" class="list"></div>
+      </div>
+    </div>
+    <div style="margin-top:18px">
+      <div class="row" style="align-items:center;justify-content:space-between"><b>فحص أدواتك المحلية</b><button class="secondary" id="localCheck">فحص الاتصال</button></div>
+      <div id="localStatus" class="list"><div class="item">لم يتم فحص ComfyUI وOllama بعد.</div></div>
+      <p class="sub">ملاحظة: اتصال ComfyUI لا يعني أن نموذج الفيديو جاهز؛ يلزم تثبيت النموذج والـ nodes وسير عمل متوافق. استضافة Render المجانية لا توفر GPU لتوليد فيديو ثقيل.</p>
+    </div>
+  </section>
+\n  <section class="card" style="margin-top:18px"><h2>Production principles</h2><div class="row"><div style="flex:1;min-width:210px"><b>Durable work</b><small class="sub">Projects are split into resumable stages rather than one fragile long request.</small></div><div style="flex:1;min-width:210px"><b>Continuity first</b><small class="sub">Character, location, prop and shot references are tracked across scenes.</small></div><div style="flex:1;min-width:210px"><b>Human approval</b><small class="sub">Generated media remains in review until accepted.</small></div></div></section>
 </main>
 <script>
 async function api(path,options={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...options});if(!r.ok)throw new Error((await r.text()).slice(0,300));return r.json()}
@@ -48,4 +74,4 @@ async function load(){try{const [projects,agents]=await Promise.all([api('/proje
 document.getElementById('createForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);const body=Object.fromEntries(f.entries());body.target_minutes=Number(body.target_minutes);try{const r=await api('/projects',{method:'POST',body:JSON.stringify(body)});document.getElementById('formMessage').textContent='Production created. '+r.tasks_created+' workflow stages prepared.';e.target.reset();load()}catch(err){document.getElementById('formMessage').textContent=err.message}});
 document.getElementById('refresh').onclick=load;load();
 </script>
-</body></html>
+<script src="/static/free-tools.js"></script>\n</body></html>
