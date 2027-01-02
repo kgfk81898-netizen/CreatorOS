@@ -12,6 +12,7 @@ It exposes:
 - `GET /free-tools/tts/{uuid}`: poll the asynchronous job and receive its audio URL.
 - `GET /free-tools/assets/polyhaven`: browse up to 100 CC0 assets from Poly Haven. The product UI must visibly credit Poly Haven when using its live API; requests send a CreatorOS User-Agent.
 - `GET /free-tools/comfyui/capabilities`: inspect ComfyUI node types and installed model choices, and heuristically detect Wan/LTX/Hunyuan/SVD families without launching a generation job.
+- `GET /free-tools/ai/providers` and `POST /free-tools/ai/chat`: owner-only free text inference across configured Cloudflare Workers AI, Gemini, Groq and OpenRouter providers, with sequential failover and no paid fallback.
 
 ## Free local production stack
 
@@ -22,6 +23,10 @@ It exposes:
 - Poly Haven: public asset API and CC0 assets.
 
 No paid GPU service or paid API is called by the `/free-tools` endpoints. The free-only app entrypoint also blocks paid Meshy/fal routes and the unrestricted MCP gateway, and filters the integration catalog to free/local options. A hosted cloud GPU that advertises only a temporary trial is not treated as a sustainable free provider.
+
+## Free AI provider pool
+
+See [FREE_AI_PROVIDER_POOL.md](FREE_AI_PROVIDER_POOL.md) for credentials, model overrides, limits and API details. Providers are optional and require the owner to add their own free-tier credentials to Render environment variables. No provider keys are bundled, no key is exposed in the UI, and provider availability is not guaranteed. OpenRouter is configured for its free-only router.
 
 ## Important limits
 
@@ -47,6 +52,10 @@ CreatorOS now includes a **batch worker** that uses Kaggle's free notebook GPU q
 4. Open `notebooks/CreatorOS_Kaggle_Free_GPU_Worker.ipynb`, select GPU T4 x1 (P100 fallback) and enable Internet, then run the cells.
 5. The worker claims one job, downloads ComfyUI and the public Wan 2.2 model weights, renders a short clip, and uploads the MP4 to CreatorOS.
 6. Refresh the GPU jobs list and download the MP4.
+
+### Alternative Colab batch worker
+
+A second manual notebook is available at `notebooks/CreatorOS_Colab_Free_GPU_Worker.ipynb`. It runs the same one-job Wan worker on a Google Colab GPU runtime when Google makes one available. The owner must add the same worker token to Colab Secrets as `CREATOROS_GPU_WORKER_TOKEN`. Colab limits and GPU access are dynamic and not guaranteed; do not treat this as a persistent server.
 
 ### Model and resource constraints
 - Model: Wan 2.2 TI2V-5B, using the official ComfyUI model pack (diffusion model, UMT5 FP8 text encoder and Wan 2.2 VAE).
