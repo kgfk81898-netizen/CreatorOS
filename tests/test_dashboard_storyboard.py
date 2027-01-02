@@ -94,3 +94,18 @@ def test_ai_runtime_and_internet_research_controls_use_authenticated_endpoints()
     assert "'/research/'+mode" in html
     assert "X-CreatorOS-Key" in html
     assert "localStorage" not in html
+
+
+def test_project_review_cut_can_be_downloaded_from_scoped_media_directory():
+    api_source = API_SOURCE.read_text(encoding="utf-8")
+    assert '@app.get("/projects/{project_id}/review-cut")' in api_source
+    assert "path = project_dir / \"review-cut.mp4\"" in api_source
+    assert 'media_type="video/mp4"' in api_source
+
+
+def test_storyboard_exposes_picture_cut_assembly_and_download_action():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert 'id="assemblePictureCut"' in html
+    assert "/assemble-picture-cut" in html
+    assert "/review-cut" in html
+    assert "assembleAndDownloadPictureCut" in html
