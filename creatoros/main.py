@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
-from creatoros.models import Project, ProductionTask, User
+from creatoros.models import Project, ProductionTask, User, ProductionWorkspace, ProductionWorkspaceRevision
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
@@ -652,6 +652,134 @@ async def creative_assistant(payload: CreativeAssistantRequest):
 async def agents():
     from creatoros.agents import AGENTS
     return [{"key": a.key, "title": a.title, "responsibility": a.responsibility} for a in AGENTS.values()]
+
+
+class WorkspaceSaveRequest(BaseModel):
+    expected_version: int = Field(ge=0)
+    content: dict
+
+
+def _workspace_json(row: ProductionWorkspace | None, project_id: str):
+    if row is None:
+        return {
+            "project_id": project_id,
+            "version": 0,
+            "content": {
+                "schema_version": 1,
+                "active_department": "story",
+                "story": {"logline": "", "treatment": "", "screenplay": ""},
+                "characters": [],
+                "locations": [],
+                "scenes": [],
+                "timeline": {"fps": 24, "tracks": []},
+                "notes": [],
+            },
+            "updated_at": None,
+        }
+    return {
+        "project_id": row.project_id,
+        "version": row.version,
+        "content": row.content,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@app.get("/projects/{project_id}/workspace")
+async def get_production_workspace(project_id: str):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        row = await session.get(ProductionWorkspace, project_id)
+        return _workspace_json(row, project_id)
+
+
+@app.put("/projects/{project_id}/workspace")
+async def save_production_workspace(project_id: str, payload: WorkspaceSaveRequest):
+    import json
+    encoded = json.dumps(payload.content, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 1_000_000:
+        raise HTTPException(413, "Workspace document exceeds the 1 MB limit")
+    schema_version = payload.content.get("schema_version", 1)
+    if schema_version != 1:
+        raise HTTPException(422, "Unsupported workspace schema_version")
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        row = await session.get(ProductionWorkspace, project_id)
+        current_version = row.version if row else 0
+        if payload.expected_version != current_version:
+            raise HTTPException(
+                409,
+                {"message": "Workspace changed since it was loaded; reload before saving.",
+                 "expected_version": payload.expected_version, "current_version": current_version},
+            )
+        next_version = current_version + 1
+        if row is None:
+            row = ProductionWorkspace(project_id=project_id, version=next_version, content=payload.content)
+            session.add(row)
+        else:
+            row.version = next_version
+            row.content = payload.content
+        session.add(ProductionWorkspaceRevision(
+            id=str(uuid4()), project_id=project_id, version=next_version, content=payload.content
+        ))
+        await session.flush()
+        old_revisions = (await session.scalars(
+            select(ProductionWorkspaceRevision)
+            .where(ProductionWorkspaceRevision.project_id == project_id)
+            .order_by(ProductionWorkspaceRevision.version.desc())
+            .offset(50)
+        )).all()
+        for revision in old_revisions:
+            await session.delete(revision)
+        await session.commit()
+        await session.refresh(row)
+        return _workspace_json(row, project_id)
+
+
+@app.get("/projects/{project_id}/workspace/revisions")
+async def list_workspace_revisions(project_id: str):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        rows = (await session.scalars(
+            select(ProductionWorkspaceRevision)
+            .where(ProductionWorkspaceRevision.project_id == project_id)
+            .order_by(ProductionWorkspaceRevision.version.desc())
+            .limit(50)
+        )).all()
+        return [{"version": r.version, "created_at": r.created_at.isoformat()} for r in rows]
+
+
+@app.post("/projects/{project_id}/workspace/restore/{version}")
+async def restore_workspace_revision(project_id: str, version: int):
+    async with SessionLocal() as session:
+        if not await session.get(Project, project_id):
+            raise HTTPException(404, "Project not found")
+        source = await session.scalar(
+            select(ProductionWorkspaceRevision).where(
+                ProductionWorkspaceRevision.project_id == project_id,
+                ProductionWorkspaceRevision.version == version,
+            )
+        )
+        if not source:
+            raise HTTPException(404, "Workspace revision not found")
+        row = await session.get(ProductionWorkspace, project_id)
+        next_version = (row.version if row else 0) + 1
+        restored_content = source.content
+        if row is None:
+            row = ProductionWorkspace(project_id=project_id, version=next_version, content=restored_content)
+            session.add(row)
+        else:
+            row.version = next_version
+            row.content = restored_content
+        session.add(ProductionWorkspaceRevision(
+            id=str(uuid4()), project_id=project_id, version=next_version, content=restored_content
+        ))
+        await session.commit()
+        await session.refresh(row)
+        return _workspace_json(row, project_id)
+
 
 @app.post("/projects", status_code=201)
 async def create_project(payload: ProjectCreate, request: Request):
