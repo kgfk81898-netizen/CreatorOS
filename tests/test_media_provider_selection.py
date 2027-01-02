@@ -20,7 +20,7 @@ def test_selects_minimax_before_luma_when_fal_is_not_configured(duration):
         duration_seconds=duration,
     )
     assert selected is not None
-    assert selected.name == "minimax_hailuo_2_3"
+    assert selected.name == "minimax_h3"
 
 
 @pytest.mark.parametrize("duration", [5, 10])
