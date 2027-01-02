@@ -133,17 +133,13 @@ async def register_account(payload: AccountCredentials, response: Response):
     if '@' not in email or '.' not in email.rsplit('@', 1)[-1]: raise HTTPException(422, 'أدخل بريداً إلكترونياً صحيحاً')
     async with SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == email))
-        if user and user.password_hash != '!setup-required!': raise HTTPException(409, 'هذا البريد مسجل بالفعل')
-        if user:
-            user.password_hash = _password_hash(payload.password); user.role = 'owner'
-        else:
-            role = 'owner' if settings.owner_email.strip().lower() == email else 'user'
-            user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role=role, is_active=True)
-            session.add(user)
+        if user: raise HTTPException(409, 'هذا البريد محجوز أو مسجل بالفعل')
+        user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role='user', is_active=True)
+        session.add(user)
         await session.commit(); _set_user_cookie(response, user.id)
         return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}
 
-@app.post('/auth/login')
+@app.post('/auth/owner/setup')\nasync def setup_owner_account(payload: AccountCredentials, response: Response, api_key: str = ''):\n    if not settings.owner_email.strip() or payload.email.strip().lower() != settings.owner_email.strip().lower():\n        raise HTTPException(403, 'Owner email does not match the configured owner')\n    if not api_key or not secrets.compare_digest(api_key, settings.api_key):\n        raise HTTPException(401, 'Owner setup authorization failed')\n    async with SessionLocal() as session:\n        user = await session.scalar(select(User).where(User.email == settings.owner_email.strip().lower()))\n        if not user: raise HTTPException(503, 'Owner bootstrap is not initialized')\n        user.password_hash = _password_hash(payload.password); user.role = 'owner'; user.is_active = True\n        await session.commit(); _set_user_cookie(response, user.id)\n        return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}\n@app.post('/auth/login')
 async def login_account(payload: AccountCredentials, response: Response):
     async with SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == payload.email.strip().lower()))
