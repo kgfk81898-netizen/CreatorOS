@@ -3,7 +3,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from uuid import uuid4
 import secrets
-from fastapi import FastAPI, HTTPException, Header, Request
+from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
@@ -30,19 +30,47 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CreatorOS API", version="0.3.0", lifespan=lifespan)
 
 
+SESSION_COOKIE = "creatoros_session"
+SESSION_TTL_SECONDS = 12 * 60 * 60
+
+
+def _session_signature(expires_at: str) -> str:
+    import hashlib
+    import hmac
+    return hmac.new(settings.api_key.encode("utf-8"), expires_at.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def _valid_session(token: str) -> bool:
+    import hmac
+    try:
+        expires_at, signature = token.split(".", 1)
+        if not expires_at.isdigit() or int(expires_at) < int(__import__("time").time()):
+            return False
+        return hmac.compare_digest(signature, _session_signature(expires_at))
+    except (ValueError, TypeError):
+        return False
+
+
 @app.middleware("http")
 async def protect_private_api(request: Request, call_next):
-    """Require the owner API key for every non-static API route in staging/production."""
+    """Protect private routes with a legacy API key or a short-lived signed browser session."""
     path = request.url.path
-    if path == "/" or path == "/health" or path.startswith("/static/"):
+    if path in {"/", "/health", "/auth/session"} or path.startswith("/static/"):
         return await call_next(request)
     if settings.environment.lower() not in {"production", "staging"}:
         return await call_next(request)
     if not settings.api_key or settings.api_key == "change-me":
         return JSONResponse(status_code=503, content={"detail": "CreatorOS API authentication is not configured"})
     supplied = request.headers.get("X-CreatorOS-Key", "")
-    if not supplied or not secrets.compare_digest(supplied, settings.api_key):
-        return JSONResponse(status_code=401, content={"detail": "A valid CreatorOS admin key is required"})
+    cookie = request.cookies.get(SESSION_COOKIE, "")
+    key_ok = bool(supplied) and secrets.compare_digest(supplied, settings.api_key)
+    session_ok = bool(cookie) and _valid_session(cookie)
+    if not key_ok and not session_ok:
+        return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
+    if session_ok and not key_ok and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin", "")
+        if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
     return await call_next(request)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -65,6 +93,39 @@ def task_json(t: ProductionTask):
     return {"id": t.id, "key": t.key, "agent_role": t.agent_role, "title": t.title,
             "status": t.status, "depends_on": t.depends_on, "attempts": t.attempts,
             "checkpoint": t.checkpoint, "output_data": t.output_data, "error": t.error}
+
+class AuthSessionRequest(BaseModel):
+    api_key: str = Field(min_length=32, max_length=512)
+
+
+@app.post("/auth/session")
+async def create_auth_session(payload: AuthSessionRequest, response: Response):
+    """Exchange the owner API key for a short-lived HttpOnly browser session."""
+    if not settings.api_key or settings.api_key == "change-me":
+        raise HTTPException(503, "CreatorOS authentication is not configured")
+    if not secrets.compare_digest(payload.api_key, settings.api_key):
+        raise HTTPException(401, "Invalid CreatorOS admin key")
+    import time
+    expires_at = str(int(time.time()) + SESSION_TTL_SECONDS)
+    token = expires_at + "." + _session_signature(expires_at)
+    response.set_cookie(
+        key=SESSION_COOKIE, value=token, max_age=SESSION_TTL_SECONDS,
+        httponly=True, secure=True, samesite="strict", path="/",
+    )
+    return {"authenticated": True, "expires_in": SESSION_TTL_SECONDS}
+
+
+@app.get("/auth/session")
+async def auth_session_status(request: Request):
+    token = request.cookies.get(SESSION_COOKIE, "")
+    return {"authenticated": bool(token and _valid_session(token))}
+
+
+@app.delete("/auth/session")
+async def delete_auth_session(response: Response):
+    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    return {"authenticated": False}
+
 
 @app.get("/health")
 async def health():
@@ -251,7 +312,12 @@ async def research_search(
 
 
 def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
-    # MCP can control connected editors and paid tools; never expose these routes unauthenticated.
+    # In staging/production, the global middleware has already validated either
+    # the legacy header or the signed HttpOnly browser session.
+    if settings.environment.lower() in {"production", "staging"}:
+        return
+    # Keep explicit header validation in local development, where the global
+    # production middleware is intentionally disabled.
     if not settings.api_key or settings.api_key == "change-me":
         raise HTTPException(503, "Set a strong CREATOROS_API_KEY before enabling MCP routes")
     if not x_creatoros_key or not secrets.compare_digest(x_creatoros_key, settings.api_key):
