@@ -59,6 +59,13 @@ def configured_providers() -> list[Provider]:
             _env("CREATOROS_COHERE_MODEL", "command-a-plus-05-2026"),
             {},
         ),
+        "nvidia": Provider(
+            "nvidia",
+            "https://integrate.api.nvidia.com/v1",
+            _env("CREATOROS_NVIDIA_API_KEY"),
+            _env("CREATOROS_NVIDIA_MODEL", "nvidia/nemotron-3.5-super-120b-a12b"),
+            {},
+        ),
         "openrouter": Provider(
             "openrouter",
             "https://openrouter.ai/api/v1",
@@ -68,7 +75,7 @@ def configured_providers() -> list[Provider]:
         ),
     }
     order = [item.strip().lower() for item in _env(
-        "CREATOROS_FREE_AI_PROVIDER_ORDER", "cloudflare,gemini,groq,cohere,openrouter"
+        "CREATOROS_FREE_AI_PROVIDER_ORDER", "cloudflare,gemini,groq,cohere,nvidia,openrouter"
     ).split(",") if item.strip()]
     result: list[Provider] = []
     for provider_id in order:
@@ -87,11 +94,12 @@ def provider_status() -> list[dict[str, Any]]:
         "groq": "Groq Cloud · free-plan model-specific rate limits",
         "cohere": "Cohere Trial API · 1,000 calls/month; Chat endpoint 20 RPM",
         "openrouter": "OpenRouter Free Models Router · free models only; availability and quotas vary",
+        "nvidia": "NVIDIA NIM · free serverless endpoints for development; model availability and rate limits vary",
     }
     return [
         {"id": provider_id, "name": descriptions[provider_id], "configured": provider_id in configured,
          "status": "ready" if provider_id in configured else "needs_credentials"}
-        for provider_id in ("cloudflare", "gemini", "groq", "cohere", "openrouter")
+        for provider_id in ("cloudflare", "gemini", "groq", "cohere", "nvidia", "openrouter")
     ]
 
 

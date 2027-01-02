@@ -15,6 +15,7 @@ Set credentials as CreatorOS environment variables. Do not commit keys to Git or
 | Google Gemini | `CREATOROS_GEMINI_API_KEY` | `gemini-2.5-flash` | Free-tier availability and request limits vary by model/account |
 | Groq | `CREATOROS_GROQ_API_KEY` | `openai/gpt-oss-120b` | Free-plan rate limits are model-specific |
 | Cohere Trial | `CREATOROS_COHERE_API_KEY` | `command-a-plus-05-2026` | Trial key: up to 1,000 calls/month; Chat rate limit 20 RPM |
+| NVIDIA NIM | `CREATOROS_NVIDIA_API_KEY` | `nvidia/nemotron-3.5-super-120b-a12b` | Free serverless endpoints for development; model availability and limits can change |
 | OpenRouter | `CREATOROS_OPENROUTER_API_KEY` | `openrouter/free` | Uses the free-only router; do not configure paid fallback models |
 
 Optional model overrides:
@@ -22,10 +23,11 @@ Optional model overrides:
 - `CREATOROS_GEMINI_MODEL`
 - `CREATOROS_GROQ_MODEL`
 - `CREATOROS_COHERE_MODEL`
+- `CREATOROS_NVIDIA_MODEL`
 - `CREATOROS_OPENROUTER_MODEL`
 
 Optional provider order:
-- `CREATOROS_FREE_AI_PROVIDER_ORDER=cloudflare,gemini,groq,cohere,openrouter`
+- `CREATOROS_FREE_AI_PROVIDER_ORDER=cloudflare,gemini,groq,cohere,nvidia,openrouter`
 
 Only providers with all required credentials are activated. The router uses fixed vendor HTTPS endpoints, short timeouts, bounded output tokens, and sequential failover. It never tries a paid model or changes to a paid endpoint. Provider quota exhaustion, account eligibility, regional access and model retirement can still make a provider unavailable.
 
@@ -52,6 +54,8 @@ Content-Type: application/json
 
 The response identifies the provider/model that actually answered and which providers failed before it. The router does not claim that a provider is usable until a real request succeeds.
 
+NVIDIA NIM is a hosted inference API, not a general-purpose GPU worker for custom video models. Its free endpoints are intended for development/evaluation and are not guaranteed production capacity. Check model terms before commercial use.
+
 ## Scope and limitations
 
-This pool handles text/chat inference. It does not generate video, images, 3D assets, or audio. Those require separate model-specific workers and workflows. Kaggle remains the current GPU batch worker. A Colab worker is a separate optional manual batch path and is not a persistent endpoint; Google's free compute is not guaranteed and has variable limits.
+Cerebras currently documents its $5 access as a 30-day trial requiring a verified payment method and explicitly says it has no permanently free tier. SambaNova requires a linked payment method and purchased credits. Together AI requires a credit purchase before API-key creation. Hugging Face Inference Providers do not include free-user monthly credits. Modal Starter includes compute credits but can bill beyond the included amount. These are excluded from the strict no-spend deployment.
