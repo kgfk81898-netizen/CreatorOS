@@ -33,6 +33,7 @@ class Project(Base):
     visual_style: Mapped[str] = mapped_column(String(80), default="cinematic_3d")
     brief: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(24), default=ProjectStatus.DRAFT.value)
+    owner_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     tasks: Mapped[list["ProductionTask"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
