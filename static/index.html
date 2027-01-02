@@ -402,10 +402,10 @@ document.getElementById('logoutAccount').onclick=async()=>{
   try{await api('/auth/session',{method:'DELETE'});location.reload()}catch(error){document.getElementById('apiStatus').textContent=error.message}
 };
 async function restoreAccountSession(){
-  try{const result=await api('/auth/session');if(result.authenticated){document.getElementById('logoutAccount').hidden=false;document.getElementById('unlockAI').hidden=true;document.getElementById('registerAccount').hidden=true;document.getElementById('accountEmail').value=(result.user&&result.user.email)||'حساب المالك';document.getElementById('accountEmail').readOnly=true;document.getElementById('accountPassword').hidden=true;document.getElementById('apiStatus').textContent='جلسة الحساب نشطة';await load()}}catch{}
+  try{const result=await api('/auth/session');if(result.authenticated){document.getElementById('logoutAccount').hidden=false;document.getElementById('unlockAI').hidden=true;document.getElementById('registerAccount').hidden=true;document.getElementById('accountEmail').value=(result.user&&result.user.email)||'حساب المالك';document.getElementById('accountEmail').readOnly=true;document.getElementById('accountPassword').hidden=true;document.getElementById('apiStatus').textContent='جلسة الحساب نشطة';await load()}else{document.getElementById('apiStatus').textContent='سجّل الدخول أو أنشئ حساباً لبدء العمل'}}catch{document.getElementById('apiStatus').textContent='تعذر التحقق من جلسة الحساب'}}
 }
 document.getElementById('refreshAI').onclick=loadAIModels;
-restoreAccountSession();
+
 
 document.getElementById('researchForm').addEventListener('submit',async event=>{
   event.preventDefault();
