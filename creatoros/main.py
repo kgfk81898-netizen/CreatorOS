@@ -622,9 +622,9 @@ async def agents():
     return [{"key": a.key, "title": a.title, "responsibility": a.responsibility} for a in AGENTS.values()]
 
 @app.post("/projects", status_code=201)
-async def create_project(payload: ProjectCreate):
+async def create_project(payload: ProjectCreate, request: Request):
     async with SessionLocal() as session:
-        project = Project(id=str(uuid4()), **payload.model_dump())
+        project = Project(id=str(uuid4()), owner_id=getattr(request.state, "user_id", None), **payload.model_dump())
         session.add(project)
         await session.flush()
         tasks = await create_feature_pipeline(session, project)
@@ -632,9 +632,12 @@ async def create_project(payload: ProjectCreate):
         return {"project": project_json(project), "tasks_created": len(tasks)}
 
 @app.get("/projects")
-async def list_projects():
+async def list_projects(request: Request):
     async with SessionLocal() as session:
-        projects = (await session.scalars(select(Project).order_by(Project.created_at.desc()))).all()
+        query = select(Project).order_by(Project.created_at.desc())
+        if getattr(request.state, "user_role", "owner") != "owner":
+            query = query.where(Project.owner_id == getattr(request.state, "user_id", None))
+        projects = (await session.scalars(query)).all()
         return [project_json(p) for p in projects]
 
 @app.get("/projects/{project_id}")
