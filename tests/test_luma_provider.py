@@ -8,8 +8,14 @@ def test_ray32_multikeyframe_payload_uses_documented_parallel_arrays():
     assert payload["model"] == "ray-3.2"
     assert payload["type"] == "video"
     assert payload["video"]["duration"] == "5s"
+    assert payload["video"]["resolution"] == "1080p"
     assert payload["video"]["keyframe_indexes"] == [0, 60, 120]
     assert len(payload["video"]["keyframes"]) == 3
+
+def test_ray32_allows_explicit_720p_preview_profile():
+    payload = build_ray32_payload("A camera test", 5, resolution="720p")
+    assert payload["video"]["resolution"] == "720p"
+
 
 def test_ray32_rejects_mismatched_keyframe_arrays():
     with pytest.raises(ValueError, match="equal lengths"):
