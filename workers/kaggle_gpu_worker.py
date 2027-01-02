@@ -71,6 +71,16 @@ def ensure_model(repo_id: str, filename: str, folder: str) -> Path:
     if target.exists() and target.stat().st_size > 100_000_000:
         log(f"Model already present: {target.name}")
         return target
+    kaggle_inputs = Path("/kaggle/input")
+    if kaggle_inputs.exists():
+        for candidate in kaggle_inputs.rglob(Path(filename).name):
+            if candidate.is_file() and candidate.stat().st_size > 100_000_000:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                target.symlink_to(candidate)
+                log(f"Reusing attached Kaggle Dataset model: {candidate}")
+                return target
     log(f"Downloading {filename}; large model files may take time.")
     from huggingface_hub import hf_hub_download
     downloaded = Path(hf_hub_download(repo_id=repo_id, filename=filename, local_dir=str(COMFY_DIR)))
