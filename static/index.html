@@ -205,7 +205,7 @@
 </div>
 <script>
 const state={projects:[],agents:[],integrations:[],activeProject:null,activeTasks:[],scenes:[],shots:[],characters:[],adminKey:"",copilotConversation:[],copilotDeliverables:{}};
-async function api(path,options={}){const headers={'Content-Type':'application/json'};if(state.adminKey)headers['X-CreatorOS-Key']=state.adminKey;const response=await fetch(path,{...options,headers:{...headers,...(options.headers||{})}});if(!response.ok){let detail='Request failed ('+response.status+')';try{const data=await response.json();detail=data.detail||detail}catch{}throw new Error(detail)}return response.json()}
+async function api(path,options={}){const headers={'Content-Type':'application/json'};if(state.adminKey)headers['X-CreatorOS-Key']=state.adminKey;const response=await fetch(path,{credentials:'same-origin',...options,headers:{...headers,...(options.headers||{})}});if(!response.ok){let detail='Request failed ('+response.status+')';try{const data=await response.json();detail=data.detail||detail}catch{}throw new Error(detail)}return response.json()}
 function page(name){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===name));document.getElementById('crumbName').textContent=({overview:'Overview',projects:'Productions',integrations:'Tool Library',create:'New production',detail:'Production control room'})[name]||name;document.getElementById('sidebar').classList.remove('open');window.scrollTo({top:0,behavior:'smooth'});if(name==='create')setTimeout(()=>document.getElementById('title').focus(),80)}
 function goCreate(){page('create')}
 function statusClass(value){return ['running','completed','failed'].includes(String(value).toLowerCase())?String(value).toLowerCase():''}
@@ -324,11 +324,20 @@ document.getElementById('refreshIntegrations').onclick=load;
 document.getElementById('menuBtn').onclick=()=>document.getElementById('sidebar').classList.toggle('open');
 
 document.getElementById('unlockAI').onclick=async()=>{
-  const key=document.getElementById('adminKey').value.trim();
-  if(!key){document.getElementById('apiStatus').textContent='أدخل مفتاح الإدارة أولاً';return}
-  state.adminKey=key;
-  await load();
-  if(document.getElementById('apiStatus').textContent.includes('اتصال جزئي')||document.getElementById('apiStatus').textContent.includes('متصل')){document.getElementById('apiStatus').textContent='تم فتح مساحة العمل';document.getElementById('apiStatus').style.color='#83d9ac';await loadAIModels()}else{state.adminKey='';document.getElementById('apiStatus').textContent='المفتاح غير صحيح أو تعذر الاتصال';document.getElementById('apiStatus').style.color='#ffabb5'}
+  const input=document.getElementById('adminKey');
+  const key=input.value.trim();
+  const status=document.getElementById('apiStatus');
+  if(!key){status.textContent='أدخل مفتاح الإدارة مرة واحدة لفتح جلسة آمنة';return}
+  const button=document.getElementById('unlockAI');button.disabled=true;status.textContent='جارٍ إنشاء جلسة آمنة…';
+  try{
+    const response=await fetch('/auth/session',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||'تعذر تسجيل الدخول');
+    state.adminKey='';input.value='';input.placeholder='جلسة الإدارة نشطة';
+    status.textContent='تم فتح مساحة العمل — جلسة آمنة لمدة 12 ساعة';status.style.color='#83d9ac';
+    await load();await loadAIModels();
+  }catch(error){status.textContent=error.message;status.style.color='#ffabb5'}
+  finally{button.disabled=false}
 };
 document.getElementById('refreshAI').onclick=loadAIModels;
 
