@@ -250,7 +250,9 @@ async def issue_gpu_worker_token(request: Request):
 
 
 @router.post("/gpu/jobs", status_code=202)
-async def create_gpu_job(payload: GpuJobRequest):
+async def create_gpu_job(payload: GpuJobRequest, request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can submit GPU jobs")
     job = FreeGpuJob(id=str(uuid4()), prompt=payload.prompt.strip(), seconds=payload.seconds, status="queued")
     async with SessionLocal() as db:
         db.add(job)
@@ -260,14 +262,18 @@ async def create_gpu_job(payload: GpuJobRequest):
 
 
 @router.get("/gpu/jobs")
-async def list_gpu_jobs():
+async def list_gpu_jobs(request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can view GPU jobs")
     async with SessionLocal() as db:
         rows = list((await db.scalars(select(FreeGpuJob).order_by(FreeGpuJob.created_at.desc()).limit(20))).all())
         return {"jobs": [_gpu_job_json(job) for job in rows]}
 
 
 @router.get("/gpu/jobs/{job_id}")
-async def get_gpu_job(job_id: str):
+async def get_gpu_job(job_id: str, request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can view GPU jobs")
     async with SessionLocal() as db:
         job = await db.get(FreeGpuJob, job_id)
         if not job:
@@ -276,7 +282,9 @@ async def get_gpu_job(job_id: str):
 
 
 @router.get("/gpu/jobs/{job_id}/video")
-async def get_gpu_job_video(job_id: str):
+async def get_gpu_job_video(job_id: str, request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can download GPU results")
     async with SessionLocal() as db:
         job = await db.get(FreeGpuJob, job_id)
         if not job or job.status != "completed" or not job.result_data:
