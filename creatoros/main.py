@@ -312,7 +312,12 @@ async def research_search(
 
 
 def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
-    # MCP can control connected editors and paid tools; never expose these routes unauthenticated.
+    # In staging/production, the global middleware has already validated either
+    # the legacy header or the signed HttpOnly browser session.
+    if settings.environment.lower() in {"production", "staging"}:
+        return
+    # Keep explicit header validation in local development, where the global
+    # production middleware is intentionally disabled.
     if not settings.api_key or settings.api_key == "change-me":
         raise HTTPException(503, "Set a strong CREATOROS_API_KEY before enabling MCP routes")
     if not x_creatoros_key or not secrets.compare_digest(x_creatoros_key, settings.api_key):
