@@ -155,3 +155,70 @@ class MiniMaxH3Provider:
             )
             response.raise_for_status()
             return normalize_h3_task(response.json())
+
+
+class MiniMaxHailuoProvider:
+    """MiniMax Hailuo 2.3 adapter using the documented v1 task API."""
+
+    def __init__(self, api_key: str | None = None, *, timeout_seconds: float = 60):
+        self.api_key = api_key or settings.minimax_api_key
+        if not self.api_key:
+            raise MiniMaxNotConfigured("Set CREATOROS_MINIMAX_API_KEY on the backend")
+        self.timeout_seconds = timeout_seconds
+        self.headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+
+    @staticmethod
+    def build_payload(prompt: str, duration_seconds: int, resolution: str = "768P") -> dict[str, Any]:
+        prompt = prompt.strip()
+        if not prompt:
+            raise ValueError("A non-empty video prompt is required")
+        if len(prompt) > 2000:
+            raise ValueError("MiniMax Hailuo 2.3 accepts prompts up to 2000 characters")
+        if duration_seconds not in (6, 10):
+            raise ValueError("MiniMax Hailuo 2.3 supports 6 or 10 second clips")
+        if resolution not in {"768P", "1080P"}:
+            raise ValueError("Unsupported MiniMax Hailuo 2.3 resolution")
+        if resolution == "1080P" and duration_seconds != 6:
+            raise ValueError("MiniMax Hailuo 2.3 1080P is limited to 6 seconds")
+        return {
+            "model": "MiniMax-Hailuo-2.3",
+            "prompt": prompt,
+            "duration": duration_seconds,
+            "resolution": resolution,
+            "prompt_optimizer": True,
+        }
+
+    async def submit(self, payload: dict[str, Any]) -> dict[str, str]:
+        # No retries: a timeout may happen after the provider accepted and billed the task.
+        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            response = await client.post(f"{BASE_URL}/v1/video_generation", headers=self.headers, json=payload)
+            response.raise_for_status()
+            data = response.json()
+        base = data.get("base_resp") or {}
+        if base.get("status_code", 0) != 0:
+            raise RuntimeError(f"MiniMax rejected generation: {base.get('status_msg', 'unknown error')}")
+        task_id = data.get("task_id")
+        if not task_id:
+            raise RuntimeError("MiniMax response did not include task_id; reconcile before retry")
+        return {"request_id": str(task_id), "status_url": str(task_id)}
+
+    async def status(self, task_id: str) -> dict[str, Any]:
+        if not task_id or len(task_id) > 128 or not task_id.isdigit():
+            raise ValueError("Invalid MiniMax task id")
+        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            response = await client.get(
+                f"{BASE_URL}/v1/query/video_generation",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                params={"task_id": task_id},
+            )
+            response.raise_for_status()
+            data = response.json()
+            if str(data.get("status", "")).lower() == "success" and data.get("file_id"):
+                file_response = await client.get(
+                    f"{BASE_URL}/v1/files/retrieve",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    params={"file_id": data["file_id"]},
+                )
+                file_response.raise_for_status()
+                data["download_url"] = (file_response.json().get("file") or {}).get("download_url")
+            return data

@@ -1007,6 +1007,7 @@ async def generate_shot(project_id: str, shot_id: str):
         selection = select_video_provider(
             fal_key=settings.fal_key,
             fal_video_endpoint=settings.fal_video_endpoint,
+            minimax_api_key=settings.minimax_api_key,
             luma_api_key=settings.luma_api_key,
             duration_seconds=shot.duration_seconds,
         )
@@ -1019,6 +1020,18 @@ async def generate_shot(project_id: str, shot_id: str):
                 shot.provider_response_url = job["response_url"]
                 shot.provider_name = "fal"
                 provider_name = "fal"
+            elif selection and selection.name == "minimax_hailuo_2_3":
+                from creatoros.minimax_provider import MiniMaxHailuoProvider
+                payload = MiniMaxHailuoProvider.build_payload(
+                    prompt=prompt, duration_seconds=shot.duration_seconds,
+                    resolution="768P",
+                )
+                job = await MiniMaxHailuoProvider().submit(payload)
+                shot.provider_job_id = job["request_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = ""
+                shot.provider_name = "minimax_hailuo_2_3"
+                provider_name = "minimax_hailuo_2_3"
             elif selection and selection.name == "luma_ray_3_2":
                 from creatoros.luma_provider import LumaRay32Provider, build_ray32_payload
                 if shot.duration_seconds not in (5, 10):
@@ -1047,6 +1060,11 @@ async def generate_shot(project_id: str, shot_id: str):
         except ProviderNotConfigured as exc:
             raise HTTPException(503, str(exc))
         except Exception as exc:
+            from creatoros.minimax_provider import MiniMaxNotConfigured
+            if isinstance(exc, MiniMaxNotConfigured):
+                raise HTTPException(503, str(exc))
+            if isinstance(exc, ValueError):
+                raise HTTPException(422, str(exc))
             raise HTTPException(502, "Provider submission failed: " + str(exc)[:200])
         shot.status = "queued"
         await session.commit()
@@ -1068,7 +1086,19 @@ async def get_shot_generation(project_id: str, shot_id: str):
             raise HTTPException(409, "No provider job has been submitted for this shot")
         try:
             result = None
-            if shot.provider_name == "luma_ray_3_2":
+            if shot.provider_name == "minimax_hailuo_2_3":
+                from creatoros.minimax_provider import MiniMaxHailuoProvider
+                status = await MiniMaxHailuoProvider().status(shot.provider_job_id)
+                state = str(status.get("status", "")).lower()
+                if state == "success" and status.get("download_url"):
+                    shot.asset_url = status["download_url"]
+                    shot.status = "review"
+                elif state in {"fail", "failed"}:
+                    shot.status = "failed"
+                    shot.provider_error = str((status.get("base_resp") or {}).get("status_msg") or "MiniMax generation failed")[:2000]
+                else:
+                    shot.status = "processing" if state == "processing" else "queued"
+            elif shot.provider_name == "luma_ray_3_2":
                 from creatoros.luma_provider import LumaRay32Provider
                 status = await LumaRay32Provider().status(shot.provider_job_id)
                 state = str(status.get("state", "unknown")).lower()
