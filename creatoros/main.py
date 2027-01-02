@@ -123,35 +123,67 @@ def task_json(t: ProductionTask):
 class AuthSessionRequest(BaseModel):
     api_key: str = Field(min_length=32, max_length=512)
 
+class AccountCredentials(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=10, max_length=200)
 
-@app.post("/auth/session")
+@app.post('/auth/register', status_code=201)
+async def register_account(payload: AccountCredentials, response: Response):
+    email = payload.email.strip().lower()
+    if '@' not in email or '.' not in email.rsplit('@', 1)[-1]: raise HTTPException(422, 'أدخل بريداً إلكترونياً صحيحاً')
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == email))
+        if user and user.password_hash != '!setup-required!': raise HTTPException(409, 'هذا البريد مسجل بالفعل')
+        if user:
+            user.password_hash = _password_hash(payload.password); user.role = 'owner'
+        else:
+            role = 'owner' if settings.owner_email.strip().lower() == email else 'user'
+            user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role=role, is_active=True)
+            session.add(user)
+        await session.commit(); _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}
+
+@app.post('/auth/login')
+async def login_account(payload: AccountCredentials, response: Response):
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == payload.email.strip().lower()))
+        if not user or not user.is_active or user.password_hash == '!setup-required!' or not _password_ok(payload.password, user.password_hash):
+            raise HTTPException(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة')
+        _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}
+
+@app.get('/auth/me')
+async def current_account(request: Request):
+    subject = _session_subject(request.cookies.get(SESSION_COOKIE, ''))
+    if not subject: raise HTTPException(401, 'Sign in to CreatorOS')
+    async with SessionLocal() as session:
+        user = await session.get(User, subject)
+        if not user or not user.is_active: raise HTTPException(401, 'Account is unavailable')
+        return {'id': user.id, 'email': user.email, 'role': user.role}
+
+@app.post('/auth/session')
 async def create_auth_session(payload: AuthSessionRequest, response: Response):
-    """Exchange the owner API key for a short-lived HttpOnly browser session."""
-    if not settings.api_key or settings.api_key == "change-me":
-        raise HTTPException(503, "CreatorOS authentication is not configured")
-    if not secrets.compare_digest(payload.api_key, settings.api_key):
-        raise HTTPException(401, "Invalid CreatorOS admin key")
-    import time
-    expires_at = str(int(time.time()) + SESSION_TTL_SECONDS)
-    token = expires_at + "." + _session_signature(expires_at)
-    response.set_cookie(
-        key=SESSION_COOKIE, value=token, max_age=SESSION_TTL_SECONDS,
-        httponly=True, secure=True, samesite="strict", path="/",
-    )
-    return {"authenticated": True, "expires_in": SESSION_TTL_SECONDS}
+    if not settings.api_key or settings.api_key == 'change-me' or not secrets.compare_digest(payload.api_key, settings.api_key):
+        raise HTTPException(401, 'Invalid CreatorOS admin key')
+    if not settings.owner_email.strip(): raise HTTPException(503, 'Set CREATOROS_OWNER_EMAIL to enable owner bootstrap')
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == settings.owner_email.strip().lower()))
+        if not user: raise HTTPException(503, 'Owner account is not initialized')
+        _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'expires_in': SESSION_TTL_SECONDS}
 
-
-@app.get("/auth/session")
+@app.get('/auth/session')
 async def auth_session_status(request: Request):
-    token = request.cookies.get(SESSION_COOKIE, "")
-    return {"authenticated": bool(token and _valid_session(token))}
+    subject = _session_subject(request.cookies.get(SESSION_COOKIE, ''))
+    if not subject: return {'authenticated': False}
+    async with SessionLocal() as session:
+        user = await session.get(User, subject)
+        return {'authenticated': bool(user and user.is_active), 'user': {'email': user.email, 'role': user.role} if user and user.is_active else None}
 
-
-@app.delete("/auth/session")
+@app.delete('/auth/session')
 async def delete_auth_session(response: Response):
-    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
-    return {"authenticated": False}
-
+    response.delete_cookie(key=SESSION_COOKIE, path='/', secure=True, httponly=True, samesite='lax')
+    return {'authenticated': False}
 
 @app.get("/health")
 async def health():
