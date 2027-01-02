@@ -1,14 +1,18 @@
-"""Free-only CreatorOS entrypoint for the production-hardening branch.
+"""Free-only ASGI wrapper around the production CreatorOS application.
 
-The normal app retains its existing owner/session authentication middleware.
-This outer policy disables paid cloud model/research/provider routes while
-keeping local ComfyUI and the public free-tools endpoints available to signed-in users.
+The core app is mounted rather than mutated, preserving its own authentication,
+lifespan, and test isolation. The outer policy blocks paid routes before dispatch.
 """
-from fastapi import Request
+import secrets
+
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from creatoros.main import app
+import creatoros.main as main_module
 from creatoros.free_tools_router import router as free_tools_router
+
+main_app = main_module.app
+app = FastAPI(lifespan=main_app.router.lifespan_context)
 
 BLOCKED_PREFIXES = (
     "/mcp/",
@@ -44,7 +48,7 @@ async def enforce_free_only_mode(request: Request, call_next):
     if path.startswith("/projects/") and path.endswith(BLOCKED_SHOT_SUFFIXES):
         return JSONResponse(
             status_code=403,
-            content={"error": "Paid shot generation is disabled in free-only mode."},
+            content={"error": "This CreatorOS deployment is free-only.", "detail": "Paid shot generation is disabled."},
         )
     if path == "/integrations" and request.method == "GET":
         from creatoros.integrations import list_integrations
@@ -62,7 +66,21 @@ async def enforce_free_only_mode(request: Request, call_next):
                 status_code=403,
                 content={"error": "This integration is not available in free-only mode."},
             )
+    if path.startswith("/free-tools/") or path == "/free-tools":
+        if main_module.settings.environment.lower() in {"production", "staging"}:
+            supplied = request.headers.get("X-CreatorOS-Key", "")
+            key = main_module.settings.api_key
+            owner_ok = bool(key and key != "change-me" and supplied and secrets.compare_digest(supplied, key))
+            subject = main_module._valid_session(request.cookies.get(main_module.SESSION_COOKIE, ""))
+            if not owner_ok and not subject:
+                return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
+            if subject and subject != "owner" and not owner_ok:
+                async with main_module.SessionLocal() as db:
+                    account = await db.get(main_module.User, subject)
+                    if not account or not account.is_active:
+                        return JSONResponse(status_code=401, content={"detail": "Account is inactive or no longer exists"})
     return await call_next(request)
 
 
 app.include_router(free_tools_router)
+app.mount("/", main_app)
