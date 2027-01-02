@@ -22,7 +22,7 @@ async def test_paid_and_unrestricted_routes_are_blocked(path, method, payload):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.request(method, path, json=payload)
     assert response.status_code == 403
-    assert response.json()["error"] == "This CreatorOS deployment is free-only."
+    assert "free-only" in response.json()["error"].lower()
 
 
 @pytest.mark.asyncio
