@@ -3,21 +3,50 @@ from creatoros.media_pipeline import validate_luma_output_url, MediaIngestError
 
 @pytest.mark.parametrize("url", [
     "https://bucket.s3.amazonaws.com/generation.mp4?signature=secret",
-    "https://bucket.s3.us-east-1.amazonaws.com/generation.mp4?signature=secret",
+    "https://storage.lumalabs.ai/generations/output.mp4?signature=secret",
+    "https://storage.example.net/generation.mp4?signature=secret",
 ])
-def test_accepts_https_s3_output_urls(url):
+def test_accepts_https_public_presigned_output_urls(url, monkeypatch):
+    monkeypatch.setattr(
+        "creatoros.media_pipeline.socket.getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("93.184.216.34", 443))],
+    )
     validate_luma_output_url(url)
+
 
 @pytest.mark.parametrize("url", [
     "http://bucket.s3.amazonaws.com/video.mp4",
-    "https://evil.example/video.mp4",
-    "https://bucket.s3.amazonaws.com.evil.example/video.mp4",
     "https://user:pass@bucket.s3.amazonaws.com/video.mp4",
+    "https://bucket.s3.amazonaws.com:8443/video.mp4",
     "file:///etc/passwd",
 ])
-def test_rejects_untrusted_output_urls(url):
+def test_rejects_unsafe_output_url_shapes(url):
     with pytest.raises(MediaIngestError):
         validate_luma_output_url(url)
+
+
+@pytest.mark.parametrize("address", [
+    "127.0.0.1",
+    "10.0.0.8",
+    "169.254.169.254",
+    "::1",
+    "fc00::1",
+])
+def test_rejects_output_hosts_resolving_to_private_or_link_local_ips(address, monkeypatch):
+    monkeypatch.setattr(
+        "creatoros.media_pipeline.socket.getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, (address, 443))],
+    )
+    with pytest.raises(MediaIngestError, match="non-public"):
+        validate_luma_output_url("https://storage.example.net/video.mp4")
+
+
+def test_rejects_output_host_when_dns_resolution_fails(monkeypatch):
+    def fail_dns(*args, **kwargs):
+        raise OSError("DNS unavailable")
+    monkeypatch.setattr("creatoros.media_pipeline.socket.getaddrinfo", fail_dns)
+    with pytest.raises(MediaIngestError, match="could not be resolved"):
+        validate_luma_output_url("https://storage.example.net/video.mp4")
 
 
 from pathlib import Path
@@ -81,8 +110,16 @@ def test_audio_finish_rejects_invalid_parameters():
         build_audio_finish_command(Path("v"), [Path("a")], [0], [5.0], Path("o"))
 
 def test_write_srt_formats_and_sanitizes_caption_text(tmp_path):
-    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\\nthere"}],
+    result = write_srt([{"start_ms": 1500, "end_ms": 3200, "text": "Hello\nthere"}],
                        tmp_path / "subtitles.srt")
-    assert result.read_text(encoding="utf-8") == "1\\n00:00:01,500 --> 00:00:03,200\\nHello there\\n"
+    assert result.read_text(encoding="utf-8") == "1\n00:00:01,500 --> 00:00:03,200\nHello there\n"
     with pytest.raises(MediaIngestError):
         write_srt([{"start_ms": 2000, "end_ms": 1000, "text": "bad"}], tmp_path / "bad.srt")
+
+
+def test_write_srt_preserves_arabic_and_uses_real_srt_line_breaks(tmp_path):
+    result = write_srt([{"start_ms": 0, "end_ms": 2500, "text": "مرحبا\nبالعالم"}],
+                       tmp_path / "arabic.srt")
+    content = result.read_text(encoding="utf-8")
+    assert content == "1\n00:00:00,000 --> 00:00:02,500\nمرحبا بالعالم\n"
+    assert "\\n" not in content

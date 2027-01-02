@@ -2,8 +2,10 @@
 from __future__ import annotations
 import asyncio
 import hashlib
+import ipaddress
 import json
 import os
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 import httpx
@@ -12,22 +14,49 @@ class MediaIngestError(RuntimeError):
     pass
 
 def validate_luma_output_url(url: str) -> None:
+    """Validate a provider-issued presigned URL without assuming its storage vendor.
+
+    Luma documents presigned output URLs but does not guarantee an AWS S3 hostname.
+    The URL is obtained by polling Luma over authenticated HTTPS, not from user input.
+    Require HTTPS/443, reject userinfo, and reject DNS answers that are not globally
+    routable. The download client separately disables redirects.
+    """
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    allowed = host.endswith(".s3.amazonaws.com") or (
-        ".s3." in host and host.endswith(".amazonaws.com")
-    )
-    if parsed.scheme != "https" or not allowed or parsed.username or parsed.password:
-        raise MediaIngestError("Output URL is not an approved HTTPS S3 host")
+    host = (parsed.hostname or "").rstrip(".").lower()
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise MediaIngestError("Output URL has an invalid port") from exc
+    if (
+        parsed.scheme != "https"
+        or not host
+        or port not in (None, 443)
+        or parsed.username
+        or parsed.password
+    ):
+        raise MediaIngestError("Output URL must be HTTPS on port 443 without userinfo")
+
+    try:
+        records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise MediaIngestError("Output URL hostname could not be resolved") from exc
+    addresses = {record[4][0].split("%", 1)[0] for record in records}
+    if not addresses:
+        raise MediaIngestError("Output URL hostname has no address records")
+    try:
+        if any(not ipaddress.ip_address(address).is_global for address in addresses):
+            raise MediaIngestError("Output URL resolves to a non-public network address")
+    except ValueError as exc:
+        raise MediaIngestError("Output URL hostname returned an invalid IP address") from exc
 
 async def download_luma_video(url: str, destination: Path, max_bytes: int = 2_000_000_000) -> dict:
-    validate_luma_output_url(url)
+    await asyncio.to_thread(validate_luma_output_url, url)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".part")
     digest = hashlib.sha256()
     size = 0
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15), follow_redirects=False, trust_env=False) as client:
             async with client.stream("GET", url, headers={"Accept": "video/mp4"}) as response:
                 response.raise_for_status()
                 content_type = response.headers.get("content-type", "").lower()
@@ -51,9 +80,9 @@ async def download_luma_video(url: str, destination: Path, max_bytes: int = 2_00
         temporary.unlink(missing_ok=True)
         raise
 
-async def probe_video(path: Path) -> dict:
+async def probe_video(path: Path, ffprobe_binary: str = "ffprobe") -> dict:
     process = await asyncio.create_subprocess_exec(
-        "ffprobe", "-v", "error", "-show_entries",
+        ffprobe_binary, "-v", "error", "-show_entries",
         "format=duration,size,format_name:stream=codec_type,codec_name,width,height,r_frame_rate",
         "-of", "json", str(path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -169,13 +198,13 @@ def write_srt(cues: list[dict], destination: Path) -> Path:
     lines, previous_start = [], -1
     for index, cue in enumerate(cues, 1):
         start, end = int(cue["start_ms"]), int(cue["end_ms"])
-        caption = str(cue["text"]).replace("\\r", " ").replace("\\n", " ").strip()
+        caption = str(cue["text"]).replace("\r", " ").replace("\n", " ").strip()
         if start < 0 or end <= start or start < previous_start or not caption or len(caption) > 1000:
             raise MediaIngestError("Invalid subtitle cue timing or text")
         previous_start = start
         lines.extend([str(index), f"{_srt_timestamp(start)} --> {_srt_timestamp(end)}", caption, ""])
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text("\\n".join(lines), encoding="utf-8")
+    destination.write_text("\n".join(lines), encoding="utf-8")
     return destination
 
 def build_audio_finish_command(video_path: Path, audio_paths: list[Path],

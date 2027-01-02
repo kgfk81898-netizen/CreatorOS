@@ -1,13 +1,13 @@
 from contextlib import asynccontextmanager
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from uuid import uuid4
 import secrets
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
-from creatoros.models import Project, ProductionTask
+from creatoros.models import Project, ProductionTask, User
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
@@ -19,10 +19,109 @@ runner = WorkflowRunner()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.environment.lower() in {"production", "staging"}:
+        if not settings.api_key or settings.api_key == "change-me" or len(settings.api_key) < 32:
+            raise RuntimeError("Production requires a CREATOROS_API_KEY with at least 32 characters")
+        if settings.database_url.startswith("sqlite"):
+            raise RuntimeError("Production requires persistent PostgreSQL; SQLite is only supported for local development")
     await init_db()
     yield
 
-app = FastAPI(title="CreatorOS API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="CreatorOS API", version="0.3.0", lifespan=lifespan)
+
+
+SESSION_COOKIE = "creatoros_session"
+SESSION_TTL_SECONDS = 12 * 60 * 60
+
+
+def _session_signature(subject: str, expires_at: str) -> str:
+    import hashlib, hmac
+    return hmac.new(settings.api_key.encode("utf-8"), f"{subject}.{expires_at}".encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def _make_session(subject: str) -> str:
+    import time
+    expires_at = str(int(time.time()) + SESSION_TTL_SECONDS)
+    return f"{subject}.{expires_at}.{_session_signature(subject, expires_at)}"
+
+
+def _valid_session(token: str) -> str | None:
+    import hmac, time
+    try:
+        subject, expires_at, signature = token.split(".", 2)
+        if not subject or not expires_at.isdigit() or int(expires_at) < int(time.time()):
+            return None
+        return subject if hmac.compare_digest(signature, _session_signature(subject, expires_at)) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _password_hash(password: str, salt: bytes | None = None) -> str:
+    import hashlib, os
+    salt = salt or os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310000)
+    return salt.hex() + "$" + digest.hex()
+
+
+def _password_ok(password: str, encoded: str) -> bool:
+    import hmac
+    try:
+        salt_hex, digest_hex = encoded.split("$", 1)
+        candidate = _password_hash(password, bytes.fromhex(salt_hex)).split("$", 1)[1]
+        return hmac.compare_digest(candidate, digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+@app.middleware("http")
+async def protect_private_api(request: Request, call_next):
+    """Authenticate owner API-key sessions and ordinary user accounts."""
+    path = request.url.path
+    if path in {"/", "/health", "/auth/session", "/auth/register", "/auth/login"} or path.startswith("/static/"):
+        return await call_next(request)
+    if settings.environment.lower() not in {"production", "staging"}:
+        return await call_next(request)
+    supplied = request.headers.get("X-CreatorOS-Key", "")
+    owner_ok = bool(settings.api_key and settings.api_key != "change-me" and supplied and secrets.compare_digest(supplied, settings.api_key))
+    user_id = _valid_session(request.cookies.get(SESSION_COOKIE, ""))
+    if not owner_ok and not user_id:
+        return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
+    owner_session = user_id == "owner"
+    if user_id and not owner_session:
+        async with SessionLocal() as db:
+            account = await db.get(User, user_id)
+            if not account or not account.is_active:
+                return JSONResponse(status_code=401, content={"detail": "Account is inactive or no longer exists"})
+    is_owner = bool(owner_ok or owner_session)
+    effective_user_id = None if is_owner else user_id
+    request.state.user_id = effective_user_id
+    request.state.is_owner = is_owner
+
+    # Provider gateways, model administration and MCP tool execution can incur
+    # costs or expose infrastructure capabilities. Keep them owner-only.
+    owner_only_prefixes = ("/ai/", "/research/", "/mcp/")
+    # Only the read-only integration catalogue and individual catalogue entries
+    # are available to signed-in users. Every provider operation/status/history
+    # endpoint remains owner-only until per-user quotas and billing are implemented.
+    public_integration_reads = {"/integrations"}
+    is_catalogue_detail = path.startswith("/integrations/") and path.count("/") == 2 and request.method == "GET"
+    is_provider_operation = path.startswith("/integrations/") and path not in public_integration_reads and not is_catalogue_detail
+    if not is_owner and (path.startswith(owner_only_prefixes) or is_provider_operation):
+        return JSONResponse(status_code=403, content={"detail": "Owner privileges are required for this operation"})
+
+    if effective_user_id and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin", "")
+        if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
+    if effective_user_id and path.startswith("/projects/"):
+        project_id = path.split("/")[2] if len(path.split("/")) > 2 else ""
+        if project_id:
+            async with SessionLocal() as db:
+                project = await db.get(Project, project_id)
+                if not project or project.owner_id != effective_user_id:
+                    return JSONResponse(status_code=404, content={"detail": "Project not found"})
+    return await call_next(request)
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/", include_in_schema=False)
@@ -45,6 +144,79 @@ def task_json(t: ProductionTask):
             "status": t.status, "depends_on": t.depends_on, "attempts": t.attempts,
             "checkpoint": t.checkpoint, "output_data": t.output_data, "error": t.error}
 
+class AccountRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=10, max_length=128)
+
+class AuthSessionRequest(BaseModel):
+    api_key: str = Field(min_length=32, max_length=512)
+
+
+@app.post("/auth/session")
+async def create_owner_session(payload: AuthSessionRequest, response: Response):
+    if not settings.api_key or settings.api_key == "change-me":
+        raise HTTPException(503, "CreatorOS owner authentication is not configured")
+    if not secrets.compare_digest(payload.api_key, settings.api_key):
+        raise HTTPException(401, "Invalid owner credentials")
+    _set_session_cookie(response, "owner")
+    return {"authenticated": True, "role": "owner", "expires_in": SESSION_TTL_SECONDS}
+
+
+def _set_session_cookie(response: Response, subject: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE, value=_make_session(subject), max_age=SESSION_TTL_SECONDS,
+        httponly=True, secure=True, samesite="lax", path="/",
+    )
+
+
+@app.post("/auth/register", status_code=201)
+async def register_account(payload: AccountRequest, response: Response):
+    import re
+    email = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(422, "Enter a valid email address")
+    if not settings.public_signup_enabled:
+        raise HTTPException(403, "Public registration is not enabled yet")
+    async with SessionLocal() as db:
+        if await db.scalar(select(User).where(User.email == email)):
+            raise HTTPException(409, "An account with this email already exists")
+        user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role="user")
+        db.add(user)
+        await db.commit()
+        _set_session_cookie(response, user.id)
+        return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
+
+
+@app.post("/auth/login")
+async def login_account(payload: AccountRequest, response: Response):
+    email = payload.email.strip().lower()
+    async with SessionLocal() as db:
+        user = await db.scalar(select(User).where(User.email == email))
+        if not user or not user.is_active or not _password_ok(payload.password, user.password_hash):
+            raise HTTPException(401, "Email or password is incorrect")
+        _set_session_cookie(response, user.id)
+        return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
+
+
+@app.get("/auth/session")
+async def auth_session_status(request: Request):
+    subject = _valid_session(request.cookies.get(SESSION_COOKIE, ""))
+    if subject == "owner":
+        return {"authenticated": True, "role": "owner"}
+    if subject:
+        async with SessionLocal() as db:
+            user = await db.get(User, subject)
+            if user and user.is_active:
+                return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
+    return {"authenticated": False}
+
+
+@app.delete("/auth/session")
+async def delete_auth_session(response: Response):
+    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    return {"authenticated": False}
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "creatoros-api"}
@@ -65,8 +237,177 @@ async def integration_detail(integration_id: str):
         raise HTTPException(404, "Integration not found")
     return item
 
+class ResearchSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=600)
+    count: int = Field(default=10, ge=1, le=20)
+    country: str = Field(default="CA", min_length=2, max_length=2, pattern="^[A-Za-z]{2}$")
+    search_lang: str = Field(default="en", min_length=2, max_length=8, pattern="^[A-Za-z-]+$")
+    freshness: str | None = Field(default=None, pattern="^(pd|pw|pm|py)$")
+
+
+@app.get("/ai/models")
+async def ai_models(x_creatoros_key: str | None = Header(default=None)):
+    """Report configured model runtimes without exposing credentials or claiming reachability."""
+    _check_mcp_api_key(x_creatoros_key)
+    rows = [
+        {
+            "id": "litellm",
+            "provider": "LiteLLM",
+            "model": settings.litellm_model or None,
+            "task_model_aliases": {
+                "research": settings.litellm_model_research or None,
+                "writing": settings.litellm_model_writing or None,
+                "creative": settings.litellm_model_creative or None,
+                "planning": settings.litellm_model_planning or None,
+                "review": settings.litellm_model_review or None,
+                "visual": settings.litellm_model_visual or None,
+                "environment": settings.litellm_model_environment or None,
+                "animation": settings.litellm_model_animation or None,
+                "audio": settings.litellm_model_audio or None,
+            },
+            "configured": bool(settings.litellm_base_url.strip() and settings.litellm_model.strip()),
+            "credential_configured": bool(settings.litellm_api_key.strip()),
+            "capabilities": ["text_generation", "structured_json", "multi_provider_gateway"],
+            "verification": "configuration_only",
+        },
+        {
+            "id": "ollama",
+            "provider": "Ollama",
+            "model": settings.ollama_model,
+            "configured": bool(settings.ollama_base_url.strip()),
+            "credential_configured": True,
+            "capabilities": ["local_text_generation", "structured_json"],
+            "verification": "configuration_only",
+        },
+        {
+            "id": "mock",
+            "provider": "Deterministic Mock",
+            "model": "mock",
+            "configured": not bool(
+                settings.litellm_base_url.strip() and settings.litellm_model.strip()
+            ) and not bool(settings.ollama_base_url.strip()),
+            "credential_configured": True,
+            "capabilities": ["workflow_testing"],
+            "verification": "local_fallback",
+        },
+    ]
+    selected = (
+        "litellm" if rows[0]["configured"]
+        else "ollama" if rows[1]["configured"]
+        else "mock"
+    )
+    return {
+        "selected_provider": selected,
+        "selection_policy": "LiteLLM when configured, otherwise Ollama, otherwise deterministic mock",
+        "models": rows,
+        "note": "Configured does not mean reachable; runtime health checks are a separate step.",
+    }
+
+
+@app.get("/ai/models/health")
+async def ai_models_health(x_creatoros_key: str | None = Header(default=None)):
+    """Actively check configured model gateways without generating billable output."""
+    _check_mcp_api_key(x_creatoros_key)
+    import httpx
+
+    checks = []
+    timeout = httpx.Timeout(8, connect=3)
+    if settings.litellm_base_url.strip() and settings.litellm_model.strip():
+        base = settings.litellm_base_url.rstrip("/")
+        url = f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+        headers = {"Accept": "application/json"}
+        if settings.litellm_api_key.strip():
+            headers["Authorization"] = f"Bearer {settings.litellm_api_key.strip()}"
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.get(url, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+            models = data.get("data", []) if isinstance(data, dict) else []
+            checks.append({
+                "provider": "litellm",
+                "reachable": True,
+                "configured_model": settings.litellm_model,
+                "available_model_count": len(models) if isinstance(models, list) else None,
+            })
+        except (httpx.HTTPError, ValueError):
+            checks.append({
+                "provider": "litellm", "reachable": False,
+                "configured_model": settings.litellm_model,
+                "error": "Gateway health check failed; inspect gateway logs and credentials.",
+            })
+    if settings.ollama_base_url.strip():
+        url = f"{settings.ollama_base_url.rstrip('/')}/api/tags"
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.get(url)
+                response.raise_for_status()
+                data = response.json()
+            models = data.get("models", []) if isinstance(data, dict) else []
+            checks.append({
+                "provider": "ollama",
+                "reachable": True,
+                "configured_model": settings.ollama_model,
+                "available_model_count": len(models) if isinstance(models, list) else None,
+            })
+        except (httpx.HTTPError, ValueError):
+            checks.append({
+                "provider": "ollama", "reachable": False,
+                "configured_model": settings.ollama_model,
+                "error": "Ollama health check failed; verify the worker URL and model runtime.",
+            })
+    return {
+        "checks": checks,
+        "all_reachable": bool(checks) and all(item["reachable"] for item in checks),
+        "note": "Health checks do not generate content or consume model inference tokens.",
+    }
+
+
+@app.post("/research/context")
+async def research_context(
+    payload: ResearchSearchRequest,
+    x_creatoros_key: str | None = Header(default=None),
+):
+    """Retrieve Brave's extracted web context for grounded AI research."""
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.research_provider import BraveSearchProvider, ResearchProviderError
+    try:
+        return await BraveSearchProvider().context(payload.query)
+    except ResearchProviderError as exc:
+        message = str(exc)
+        status = 503 if "Set CREATOROS_BRAVE" in message else 502
+        raise HTTPException(status, message)
+
+
+@app.post("/research/search")
+async def research_search(
+    payload: ResearchSearchRequest,
+    x_creatoros_key: str | None = Header(default=None),
+):
+    """Search the public web and return source metadata; does not fetch page bodies."""
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.research_provider import BraveSearchProvider, ResearchProviderError
+    try:
+        return await BraveSearchProvider().search(
+            payload.query,
+            count=payload.count,
+            country=payload.country,
+            search_lang=payload.search_lang,
+            freshness=payload.freshness,
+        )
+    except ResearchProviderError as exc:
+        message = str(exc)
+        status = 503 if "Set CREATOROS_BRAVE" in message else 502
+        raise HTTPException(status, message)
+
+
 def _check_mcp_api_key(x_creatoros_key: str | None) -> None:
-    # MCP can control connected editors and paid tools; never expose these routes unauthenticated.
+    # In staging/production, the global middleware has already validated either
+    # the legacy header or the signed HttpOnly browser session.
+    if settings.environment.lower() in {"production", "staging"}:
+        return
+    # Keep explicit header validation in local development, where the global
+    # production middleware is intentionally disabled.
     if not settings.api_key or settings.api_key == "change-me":
         raise HTTPException(503, "Set a strong CREATOROS_API_KEY before enabling MCP routes")
     if not x_creatoros_key or not secrets.compare_digest(x_creatoros_key, settings.api_key):
@@ -100,6 +441,66 @@ async def meshy_task_status(task_id: str, x_creatoros_key: str | None = Header(d
     try:
         return await get_meshy_task(task_id)
     except MeshyError as exc:
+        raise HTTPException(502, str(exc))
+
+
+class ComfyRouterSubmitRequest(BaseModel):
+    model_id: str = Field(min_length=3, max_length=180, pattern="^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    payload: dict = Field(min_length=1)
+    approved: bool = False
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern="^[A-Za-z0-9._:-]+$")
+
+
+@app.get("/integrations/comfy-router/models")
+async def comfy_router_models(limit: int = 50, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, list_models
+    try:
+        return await list_models(limit=limit)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/schema")
+async def comfy_router_model_schema(provider: str, model: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_model_schema
+    try:
+        return await get_model_schema(f"{provider}/{model}")
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/integrations/comfy-router/models/submit", status_code=202)
+async def comfy_router_submit(payload: ComfyRouterSubmitRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, submit_model
+    try:
+        return await submit_model(payload.model_id, payload.payload, approved=payload.approved,
+                                  idempotency_key=payload.idempotency_key)
+    except ComfyRouterError as exc:
+        message = str(exc)
+        status = 403 if "approval" in message.lower() else 502
+        raise HTTPException(status, message)
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/requests/{request_id}/status")
+async def comfy_router_status(provider: str, model: str, request_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_request
+    try:
+        return await get_request(f"{provider}/{model}", request_id, collect=False)
+    except ComfyRouterError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/integrations/comfy-router/models/{provider}/{model}/requests/{request_id}")
+async def comfy_router_collect(provider: str, model: str, request_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.comfy_router_provider import ComfyRouterError, get_request
+    try:
+        return await get_request(f"{provider}/{model}", request_id, collect=True)
+    except ComfyRouterError as exc:
         raise HTTPException(502, str(exc))
 
 
@@ -180,15 +581,82 @@ async def mcp_tool_call(payload: MCPToolCall, x_creatoros_key: str | None = Head
         raise HTTPException(502, "MCP tool call failed; do not blindly retry side-effecting tools: " + str(exc)[:140])
 
 
+class CreativeAssistantRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+    project_title: str = Field(default="", max_length=240)
+    project_format: str = Field(default="feature_film", max_length=40)
+    visual_style: str = Field(default="cinematic_3d", max_length=80)
+    brief: str = Field(default="", max_length=12000)
+    conversation: list[dict] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/ai/creative-assistant")
+async def creative_assistant(payload: CreativeAssistantRequest):
+    """Help users understand CreatorOS and develop a film idea through a real configured LLM."""
+    from creatoros.runner import build_agent_provider
+    provider = build_agent_provider()
+    if provider.__class__.__name__ == "MockProvider":
+        raise HTTPException(
+            503,
+            "المساعد الذكي غير متصل بعد. اربط LiteLLM أو Ollama في إعدادات الخادم؛ لن نعرض إجابات وهمية على أنها ذكاء اصطناعي."
+        )
+    history = []
+    for item in payload.conversation[-10:]:
+        role = item.get("role")
+        content = item.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str):
+            history.append(f"{role}: {content[:3000]}")
+    prompt = (
+        "أنت المساعد الإبداعي والمرشد داخل CreatorOS، استوديو تطوير وصناعة الأفلام. "
+        "تحدث بالعربية الواضحة، وكن عملياً وتعاونياً ولا تفرض قراراتك على الكاتب. "
+        "اشرح للمستخدم كيف يستخدم المنصة عندما يسأل، ووجّهه إلى الخطوة المناسبة. "
+        "عندما يطور فكرة فيلم، ساعده تدريجياً في بناء: الفكرة المحورية، النوع والنبرة، "
+        "العالم، البطل وهدفه، الخصم أو القوة المضادة، الصراع، الرهان، التحول، النهاية، "
+        "ثم logline وملخصاً ومعالجة ومخطط فصول ومشاهد وحوار عند الطلب. "
+        "لا تكتب فيلماً كاملاً دفعة واحدة ما لم يطلب ذلك. اسأل سؤالاً واحداً محدداً في كل مرة "
+        "إذا كانت هناك فجوة مهمة. لا تخترع موافقة المستخدم أو حقائق عن قصته. "
+        "اجعل مخرجاتك قابلة للتحويل لاحقاً إلى مهام السيناريو والشخصيات واللوحات القصصية واللقطات. "
+        "أعد JSON فقط بالمفاتيح: summary (رد حواري للمستخدم), deliverables (object يحوي brief_draft "
+        "وlogline وgenre وtone وworld وprotagonist وconflict وstakes وending عند توفرها), "
+        "decisions (array), assumptions (array), risks (array), next_actions (array). "
+        "لا تدّعِ توليد فيديو أو صورة؛ هذا المساعد يطور النص والخطة فقط.\n\n"
+        f"عنوان المشروع: {payload.project_title}\nالنوع: {payload.project_format}\n"
+        f"التوجه البصري: {payload.visual_style}\nالموجز الحالي: {payload.brief}\n"
+        f"المحادثة السابقة:\n{chr(10).join(history)}\n"
+        f"رسالة المستخدم الحالية: {payload.message}"
+    )
+    try:
+        result = await provider.generate(
+            task_type="screenplay",
+            prompt=prompt,
+            options={"project_title": payload.project_title, "project_format": payload.project_format},
+        )
+    except Exception as exc:
+        raise HTTPException(502, "تعذر على المساعد إكمال الرد. تحقق من اتصال نموذج اللغة ثم حاول مجدداً.") from exc
+    if not isinstance(result, dict) or result.get("provider") == "mock":
+        raise HTTPException(503, "نموذج الذكاء الاصطناعي غير متاح حالياً.")
+    return {
+        "provider": result.get("provider"),
+        "model": result.get("model"),
+        "reply": result.get("summary", ""),
+        "deliverables": result.get("deliverables", {}),
+        "decisions": result.get("decisions", []),
+        "assumptions": result.get("assumptions", []),
+        "risks": result.get("risks", []),
+        "next_actions": result.get("next_actions", []),
+        "status": "generated_for_human_review",
+    }
+
+
 @app.get("/agents")
 async def agents():
     from creatoros.agents import AGENTS
     return [{"key": a.key, "title": a.title, "responsibility": a.responsibility} for a in AGENTS.values()]
 
 @app.post("/projects", status_code=201)
-async def create_project(payload: ProjectCreate):
+async def create_project(payload: ProjectCreate, request: Request):
     async with SessionLocal() as session:
-        project = Project(id=str(uuid4()), **payload.model_dump())
+        project = Project(id=str(uuid4()), owner_id=getattr(request.state, "user_id", None), **payload.model_dump())
         session.add(project)
         await session.flush()
         tasks = await create_feature_pipeline(session, project)
@@ -196,9 +664,12 @@ async def create_project(payload: ProjectCreate):
         return {"project": project_json(project), "tasks_created": len(tasks)}
 
 @app.get("/projects")
-async def list_projects():
+async def list_projects(request: Request):
     async with SessionLocal() as session:
-        projects = (await session.scalars(select(Project).order_by(Project.created_at.desc()))).all()
+        query = select(Project).order_by(Project.created_at.desc())
+        if getattr(request.state, "user_id", None):
+            query = query.where(Project.owner_id == request.state.user_id)
+        projects = (await session.scalars(query)).all()
         return [project_json(p) for p in projects]
 
 @app.get("/projects/{project_id}")
@@ -415,7 +886,10 @@ async def list_shots(project_id: str):
                  "transition_out": s.transition_out, "edit_notes": s.edit_notes, "status": s.status,
                  "continuity_notes": s.continuity_notes, "character_ids": s.character_ids,
                  "reference_asset_ids": s.reference_asset_ids, "location_id": s.location_id,
-                 "prop_ids": s.prop_ids, "asset_url": s.asset_url} for s in shots]
+                 "prop_ids": s.prop_ids, "asset_url": s.asset_url,
+                 "provider_job_id": s.provider_job_id, "provider_name": s.provider_name,
+                 "provider_error": s.provider_error, "generation_approved": s.generation_approved,
+                 "estimated_cost_usd": s.estimated_cost_usd} for s in shots]
 
 @app.get("/projects/{project_id}/progress")
 async def project_progress(project_id: str):
@@ -505,7 +979,7 @@ async def generate_shot(project_id: str, shot_id: str):
         if location:
             world_context = f"Location {location.name}: {location.visual_description}. Lighting: {location.lighting_rules}. Geography: {location.geography_rules}"
         prop_context = "\\n".join(f"Prop {p.name}: {p.description}. Continuity: {p.continuity_rules}" for p in props)
-        prompt = "\\n".join(part for part in [
+        prompt = "\n".join(part for part in [
             shot.visual_prompt or shot.description,
             ("Camera: " + shot.camera) if shot.camera else "",
             ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
@@ -526,20 +1000,96 @@ async def generate_shot(project_id: str, shot_id: str):
             ("Keyframe references: " + ", ".join(shot.keyframe_uris)) if shot.keyframe_uris else "",
             character_context, reference_context, world_context, prop_context,
         ] if part)
+        # Provider credentials belong to the CreatorOS server, never to the
+        # signed-in user. Prefer the configured fal queue endpoint; use Luma
+        # automatically when fal is not configured and the shot fits Ray 3.2.
+        from creatoros.media_provider_selection import select_video_provider
+        selection = select_video_provider(
+            fal_key=settings.fal_key,
+            fal_video_endpoint=settings.fal_video_endpoint,
+            minimax_api_key=settings.minimax_api_key,
+            luma_api_key=settings.luma_api_key,
+            duration_seconds=shot.duration_seconds,
+        )
         try:
-            provider = FalQueueProvider()
-            job = await provider.submit({"prompt": prompt, "duration": shot.duration_seconds})
+            if selection and selection.name == "fal":
+                provider = FalQueueProvider()
+                job = await provider.submit({"prompt": prompt, "duration": shot.duration_seconds})
+                shot.provider_job_id = job["request_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = job["response_url"]
+                shot.provider_name = "fal"
+                provider_name = "fal"
+            elif selection and selection.name == "minimax_h3":
+                from creatoros.minimax_provider import MiniMaxH3Provider, build_h3_payload
+                # First-frame and multi-reference modes are mutually exclusive in H3.
+                first_frame = shot.start_frame_uri if (shot.start_frame_uri or "").startswith("https://") else None
+                h3_references = [] if first_frame else [
+                    asset.uri for asset in references
+                    if asset.approved and (asset.uri or "").startswith("https://")
+                ][:9]
+                h3_payload = build_h3_payload(
+                    prompt=prompt, model="MiniMax-H3" if first_frame else "MiniMax-H3-Lite", resolution="768P",
+                    duration=shot.duration_seconds, ratio=shot.aspect_ratio or "16:9",
+                    generate_audio=True, first_frame_image=first_frame,
+                    reference_images=h3_references,
+                )
+                job = await MiniMaxH3Provider().submit(h3_payload)
+                shot.provider_job_id = job["provider_task_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = ""
+                shot.provider_name = "minimax_h3"
+                provider_name = "minimax_h3"
+            elif selection and selection.name == "minimax_hailuo_2_3":
+                from creatoros.minimax_provider import MiniMaxHailuoProvider
+                payload = MiniMaxHailuoProvider.build_payload(
+                    prompt=prompt, duration_seconds=shot.duration_seconds,
+                    resolution="768P", first_frame_image=shot.start_frame_uri or None,
+                )
+                job = await MiniMaxHailuoProvider().submit(payload)
+                shot.provider_job_id = job["request_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = ""
+                shot.provider_name = "minimax_hailuo_2_3"
+                provider_name = "minimax_hailuo_2_3"
+            elif selection and selection.name == "luma_ray_3_2":
+                from creatoros.luma_provider import LumaRay32Provider, build_ray32_payload
+                if shot.duration_seconds not in (5, 10):
+                    raise HTTPException(422, "No configured provider supports this shot duration; choose 5 or 10 seconds for the available Luma fallback")
+                luma_payload = build_ray32_payload(
+                    prompt=prompt, duration_seconds=shot.duration_seconds,
+                    aspect_ratio=shot.aspect_ratio,
+                    start_frame_uri=shot.start_frame_uri,
+                    end_frame_uri=shot.end_frame_uri,
+                    keyframe_uris=shot.keyframe_uris,
+                    keyframe_indexes=shot.keyframe_indexes,
+                )
+                job = await LumaRay32Provider().submit(luma_payload)
+                shot.provider_job_id = job["request_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = job["status_url"]
+                shot.provider_name = "luma_ray_3_2"
+                provider_name = "luma_ray_3_2"
+            else:
+                raise HTTPException(
+                    503,
+                    "Video generation is not configured on CreatorOS yet. The platform administrator must connect a server-side video provider; users do not need to enter API keys.",
+                )
+        except HTTPException:
+            raise
         except ProviderNotConfigured as exc:
             raise HTTPException(503, str(exc))
         except Exception as exc:
+            from creatoros.minimax_provider import MiniMaxNotConfigured
+            if isinstance(exc, MiniMaxNotConfigured):
+                raise HTTPException(503, str(exc))
+            if isinstance(exc, ValueError):
+                raise HTTPException(422, str(exc))
             raise HTTPException(502, "Provider submission failed: " + str(exc)[:200])
-        shot.provider_job_id = job["request_id"]
-        shot.provider_status_url = job["status_url"]
-        shot.provider_response_url = job["response_url"]
-        shot.provider_name = "fal"
         shot.status = "queued"
         await session.commit()
-        return {"shot_id": shot.id, "provider": "fal", "request_id": shot.provider_job_id, "status": "queued"}
+        return {"shot_id": shot.id, "provider": provider_name,
+                "request_id": shot.provider_job_id, "status": "queued"}
 
 @app.get("/projects/{project_id}/shots/{shot_id}/generation")
 async def get_shot_generation(project_id: str, shot_id: str):
@@ -555,22 +1105,65 @@ async def get_shot_generation(project_id: str, shot_id: str):
         if not shot.provider_status_url:
             raise HTTPException(409, "No provider job has been submitted for this shot")
         try:
-            provider = FalQueueProvider()
-            status = await provider.status(shot.provider_status_url)
-            state = status.get("status", "unknown").lower()
             result = None
-            if state == "completed" and shot.provider_response_url:
-                result = await provider.result(shot.provider_response_url)
-                # Do not assume a model-specific output schema; expose the result and
-                # let the frontend/user approve the correct media URL explicitly.
-                shot.status = "review"
-            elif state in {"failed", "error"}:
-                shot.status = "failed"
-                shot.provider_error = str(status.get("error", "Provider job failed"))[:2000]
+            if shot.provider_name == "minimax_h3":
+                from creatoros.minimax_provider import MiniMaxH3Provider
+                status = await MiniMaxH3Provider().status(shot.provider_job_id)
+                state = str(status.get("status", "")).lower()
+                if state == "succeeded" and status.get("media_url"):
+                    shot.asset_url = status["media_url"]
+                    shot.status = "review"
+                elif state == "failed":
+                    shot.status = "failed"
+                    shot.provider_error = str(status.get("failure_message") or status.get("failure_code") or "MiniMax H3 generation failed")[:2000]
+                else:
+                    shot.status = "processing" if state == "running" else "queued"
+            elif shot.provider_name == "minimax_hailuo_2_3":
+                from creatoros.minimax_provider import MiniMaxHailuoProvider
+                status = await MiniMaxHailuoProvider().status(shot.provider_job_id)
+                state = str(status.get("status", "")).lower()
+                if state == "success" and status.get("download_url"):
+                    shot.asset_url = status["download_url"]
+                    shot.status = "review"
+                elif state in {"fail", "failed"}:
+                    shot.status = "failed"
+                    shot.provider_error = str((status.get("base_resp") or {}).get("status_msg") or "MiniMax generation failed")[:2000]
+                else:
+                    shot.status = "processing" if state == "processing" else "queued"
+            elif shot.provider_name == "luma_ray_3_2":
+                from creatoros.luma_provider import LumaRay32Provider
+                status = await LumaRay32Provider().status(shot.provider_job_id)
+                state = str(status.get("state", "unknown")).lower()
+                if state == "completed":
+                    outputs = status.get("output") or []
+                    video_url = next((item.get("url") for item in outputs if item.get("type") == "video" and item.get("url")), None)
+                    if video_url:
+                        shot.asset_url = video_url
+                        shot.status = "review"
+                    else:
+                        shot.status = "failed"
+                        shot.provider_error = "Luma completed without a video URL"
+                elif state == "failed":
+                    shot.status = "failed"
+                    shot.provider_error = str(status.get("failure_reason") or status.get("failure_code") or "Luma generation failed")[:2000]
+                else:
+                    shot.status = "processing" if state in {"dreaming", "processing", "rendering"} else "queued"
             else:
-                shot.status = "processing" if state in {"in_progress", "running"} else "queued"
+                provider = FalQueueProvider()
+                status = await provider.status(shot.provider_status_url)
+                state = str(status.get("status", "unknown")).lower()
+                if state == "completed" and shot.provider_response_url:
+                    result = await provider.result(shot.provider_response_url)
+                    shot.status = "review"
+                elif state in {"failed", "error"}:
+                    shot.status = "failed"
+                    shot.provider_error = str(status.get("error", "Provider job failed"))[:2000]
+                else:
+                    shot.status = "processing" if state in {"in_progress", "running"} else "queued"
             await session.commit()
-            return {"shot_id": shot.id, "status": shot.status, "provider_status": status, "result": result}
+            return {"shot_id": shot.id, "provider": shot.provider_name,
+                    "status": shot.status, "provider_status": status, "result": result,
+                    "asset_url": shot.asset_url}
         except ProviderNotConfigured as exc:
             raise HTTPException(503, str(exc))
         except Exception as exc:
@@ -877,7 +1470,7 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             destination = root / project_id / (shot_id + ".mp4")
             try:
                 info = await download_luma_video(url, destination, settings.media_max_bytes)
-                probe = await probe_video(destination)
+                probe = await probe_video(destination, settings.ffprobe_binary)
             except MediaIngestError as exc:
                 raise HTTPException(502, str(exc))
             shot.asset_url = destination.as_uri()
@@ -893,6 +1486,71 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Luma archive failed: " + str(exc)[:200])
+
+
+@app.post("/projects/{project_id}/shots/{shot_id}/archive-minimax")
+async def archive_minimax_shot(project_id: str, shot_id: str):
+    """Refresh, safely download, probe and archive a completed MiniMax video."""
+    from pathlib import Path
+    from creatoros.minimax_provider import MiniMaxHailuoProvider, MiniMaxNotConfigured
+    from creatoros.media_pipeline import download_luma_video, probe_video, MediaIngestError
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if shot.provider_name != "minimax_hailuo_2_3" or not shot.provider_job_id:
+            raise HTTPException(409, "No MiniMax Hailuo generation exists for this shot")
+        try:
+            data = await MiniMaxHailuoProvider().status(shot.provider_job_id)
+            if str(data.get("status", "")).lower() != "success":
+                raise HTTPException(409, "MiniMax generation is not completed yet")
+            url = data.get("download_url")
+            if not url:
+                raise HTTPException(502, "Completed MiniMax generation has no downloadable video")
+            root = Path(settings.media_storage_dir).resolve()
+            destination = root / project_id / (shot_id + ".mp4")
+            try:
+                info = await download_luma_video(url, destination, settings.media_max_bytes)
+                probe = await probe_video(destination, settings.ffprobe_binary)
+            except MediaIngestError as exc:
+                raise HTTPException(502, str(exc))
+            shot.asset_url = destination.as_uri()
+            shot.status = "review"
+            shot.provider_error = None
+            await session.commit()
+            return {"shot_id": shot.id, "status": shot.status, "asset_url": shot.asset_url,
+                    "archive": info, "probe": probe,
+                    "note": "Media archived on this server's local disk. Back up the media directory; this is not cloud replication."}
+        except HTTPException:
+            raise
+        except MiniMaxNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "MiniMax archive failed: " + str(exc)[:200])
+
+
+@app.get("/projects/{project_id}/shots/{shot_id}/media")
+async def get_archived_shot_media(project_id: str, shot_id: str):
+    """Serve only an already-archived shot file contained in the configured media root."""
+    from pathlib import Path
+    from creatoros.media_pipeline import local_media_path, MediaIngestError
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.asset_url:
+            raise HTTPException(409, "This shot has no archived media yet")
+        try:
+            path = local_media_path(shot.asset_url, Path(settings.media_storage_dir))
+        except MediaIngestError as exc:
+            raise HTTPException(409, "Archive this Luma result before previewing it") from exc
+        return FileResponse(path, media_type="video/mp4", filename=f"creatoros-shot-{shot.number}.mp4")
 
 
 @app.post("/projects/{project_id}/assemble-picture-cut")
@@ -927,7 +1585,7 @@ async def assemble_project_picture_cut(project_id: str):
         try:
             input_paths = [local_media_path(shot.asset_url, root) for shot in shots]
             for path in input_paths:
-                await probe_video(path)
+                await probe_video(path, settings.ffprobe_binary)
             output_dir = (root / project_id).resolve()
             if not output_dir.is_relative_to(root):
                 raise MediaIngestError("Invalid project media directory")
@@ -936,7 +1594,7 @@ async def assemble_project_picture_cut(project_id: str):
                 input_paths, output_path, settings.ffmpeg_binary,
                 settings.assembly_timeout_seconds
             )
-            probe = await probe_video(output_path)
+            probe = await probe_video(output_path, settings.ffprobe_binary)
             return {"project_id": project_id, "status": "review_cut_created",
                     "clip_count": len(input_paths), "output_path": str(output_path),
                     "size_bytes": result["size_bytes"], "sha256": result["sha256"],
@@ -948,6 +1606,25 @@ async def assemble_project_picture_cut(project_id: str):
             raise HTTPException(422, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Picture assembly failed: " + str(exc)[:300])
+
+
+@app.get("/projects/{project_id}/review-cut")
+async def download_project_review_cut(project_id: str):
+    """Serve the assembled project MP4 from the project's own media directory."""
+    from pathlib import Path
+    from creatoros.media_pipeline import MediaIngestError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        root = Path(settings.media_storage_dir).resolve()
+        project_dir = (root / project_id).resolve()
+        if not project_dir.is_relative_to(root):
+            raise HTTPException(400, "Invalid project media directory")
+        path = project_dir / "review-cut.mp4"
+        if not path.is_file():
+            raise HTTPException(409, "Create the picture review cut first")
+        return FileResponse(path, media_type="video/mp4", filename=f"creatoros-{project_id}-review-cut.mp4")
 
 
 class AudioTrackInput(BaseModel):
@@ -999,7 +1676,7 @@ async def finish_project_film(project_id: str, payload: FinishFilmRequest):
                 [track.gain for track in payload.audio_tracks],
                 output, subtitles_path, settings.ffmpeg_binary,
                 settings.assembly_timeout_seconds)
-            probe = await probe_video(output)
+            probe = await probe_video(output, settings.ffprobe_binary)
             return {"project_id": project_id, "status": "final_review_created",
                     "output_path": str(output), "size_bytes": result["size_bytes"],
                     "sha256": result["sha256"], "audio_track_count": result["audio_track_count"],
