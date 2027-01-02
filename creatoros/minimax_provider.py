@@ -40,6 +40,8 @@ def build_h3_payload(
     ratio: str = "16:9",
     generate_audio: bool = False,
     callback_url: str | None = None,
+    first_frame_image: str | None = None,
+    last_frame_image: str | None = None,
 ) -> dict[str, Any]:
     if not prompt.strip():
         raise ValueError("prompt must not be empty")
@@ -66,13 +68,23 @@ def build_h3_payload(
         raise ValueError("Text-to-video requires a supported explicit aspect ratio")
     if callback_url and not callback_url.startswith("https://"):
         raise ValueError("callback_url must use HTTPS")
+    from urllib.parse import urlparse
+    content: list[dict[str, str]] = [{"type": "text", "text": prompt}]
+    for role, url in (("first_frame", first_frame_image), ("last_frame", last_frame_image)):
+        if url:
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError(f"MiniMax {role} reference must be a public HTTPS URL")
+            content.append({"type": "image_url", "image_url": url, "role": role})
+    if last_frame_image and not first_frame_image:
+        content[1]["role"] = "last_frame"
 
     payload: dict[str, Any] = {
         "model": model,
-        "content": [{"type": "text", "text": prompt}],
+        "content": content,
         "resolution": resolution,
         "duration": duration,
-        "ratio": ratio,
+        "ratio": "adaptive" if first_frame_image or last_frame_image else ratio,
         "generate_audio": generate_audio,
         "response_format": "task",
     }
@@ -86,6 +98,7 @@ def normalize_h3_task(data: dict[str, Any]) -> dict[str, Any]:
     raw_status = str(task.get("status", "unknown")).lower()
     status_map = {
         "queued": "submitted",
+        "pending": "submitted",
         "running": "running",
         "succeeded": "succeeded",
         "failed": "failed",

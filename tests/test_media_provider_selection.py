@@ -71,3 +71,10 @@ def test_minimax_payload_uses_https_first_frame_as_image_to_video_input():
 def test_minimax_payload_rejects_unsafe_first_frame_urls(url):
     with pytest.raises(ValueError):
         MiniMaxHailuoProvider.build_payload("A cinematic scene", 6, first_frame_image=url)
+
+
+@pytest.mark.parametrize("duration", [4, 5, 6, 10, 15])
+def test_selects_h3_for_supported_durations_before_legacy_hailuo(duration):
+    selected = select_video_provider(minimax_api_key="minimax-secret", duration_seconds=duration)
+    assert selected is not None
+    assert selected.name == "minimax_h3"
