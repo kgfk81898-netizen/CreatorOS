@@ -63,7 +63,7 @@ def configured_providers() -> list[Provider]:
             "nvidia",
             "https://integrate.api.nvidia.com/v1",
             _env("CREATOROS_NVIDIA_API_KEY"),
-            _env("CREATOROS_NVIDIA_MODEL", "nvidia/nemotron-3.5-super-120b-a12b"),
+            _env("CREATOROS_NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
             {},
         ),
         "openrouter": Provider(
