@@ -16,7 +16,7 @@ def build_ray32_payload(
     prompt: str,
     duration_seconds: int,
     aspect_ratio: str = "16:9",
-    resolution: str = "720p",
+    resolution: str = "1080p",
     start_frame_uri: str | None = None,
     end_frame_uri: str | None = None,
     keyframe_uris: list[str] | None = None,
