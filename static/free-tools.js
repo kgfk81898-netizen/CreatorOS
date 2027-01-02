@@ -121,7 +121,7 @@ async function refreshGpuJobs() {
     }
     for (const job of data.jobs) {
       const item = document.createElement("div"); item.className = "integration";
-      const title = document.createElement("b"); title.textContent = job.status === "completed" ? "اكتمل الفيديو" : job.status === "queued" ? "في الانتظار" : job.status === "running" ? "قيد التوليد" : "فشل التوليد";
+      const title = document.createElement("b"); title.textContent = job.status === "completed" ? "اكتمل الفيديو" : job.status === "queued" ? "في الانتظار" : job.status === "running" ? "قيد التوليد" : job.status === "expired" ? "انتهت مدة الاحتفاظ بالفيديو" : "فشل التوليد";
       const prompt = document.createElement("p"); prompt.textContent = job.prompt;
       const meta = document.createElement("small"); meta.textContent = new Date(job.created_at).toLocaleString() + " · " + job.id;
       item.append(title, prompt, meta);
