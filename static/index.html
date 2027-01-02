@@ -176,6 +176,30 @@
     <section class="page" id="page-integrations">
       <div class="eyebrow">منظومة الأدوات الإبداعية</div><h1>مكتبة <em>الأدوات.</em></h1><p class="lead">الخدمات المتصلة التي تساعدك في توليد الصور والفيديو والصوت وإكمال الفيلم.</p>
       <div class="notice">تعرض هذه المكتبة الأدوات المتاحة وحالة إعدادها. ظهور الأداة هنا لا يعني أنها متصلة بالفعل؛ بعض الأدوات تحتاج إلى مفاتيح أو إعدادات إضافية.</div>
+      <div class="section-head"><div><h2>الأدوات المجانية</h2><p>صوت عربي وأصول ثلاثية الأبعاد وفحص بيئة التوليد المحلية.</p></div></div>
+      <div class="panel" id="freeToolsPanel" style="margin-bottom:22px">
+        <div class="form-grid">
+          <div class="field">
+            <label for="ttsText">تحويل النص العربي إلى صوت</label>
+            <textarea id="ttsText" maxlength="500" placeholder="اكتب نصاً لا يتجاوز 500 حرف..."></textarea>
+            <button class="primary" type="button" id="ttsSubmit">إنشاء الصوت مجاناً</button>
+            <div class="message" id="ttsStatus" role="status" aria-live="polite"></div>
+            <div class="integration" id="ttsResult" hidden></div>
+            <small class="panel-sub">500 حرف لكل طلب و5,000 حرف يومياً لكل IP حسب حد المزود. الاستخدام المجاني شخصي وغير تجاري.</small>
+          </div>
+          <div class="field">
+            <label for="assetType">البحث عن أصول Poly Haven</label>
+            <select id="assetType"><option value="all">كل الأصول</option><option value="models">نماذج 3D</option><option value="textures">خامات</option><option value="hdris">إضاءة HDRI</option></select>
+            <button class="secondary" type="button" id="assetSearch">البحث عن أصول CC0</button>
+            <div class="message" id="assetStatus" role="status" aria-live="polite"></div>
+            <div id="assetResults" class="integration-grid"></div>
+            <small class="panel-sub">الأصول بترخيص CC0. مصدر المكتبة: Poly Haven.</small>
+          </div>
+        </div>
+        <div class="section-head"><div><h2>فحص ComfyUI وOllama</h2><p>يتم الفحص من خادم CreatorOS وليس من هاتفك مباشرة.</p></div><button class="secondary" type="button" id="localCheck">فحص الاتصال</button></div>
+        <div id="localStatus" class="integration-grid"><div class="empty">لم يتم فحص الخدمات بعد.</div></div>
+        <div class="notice">اتصال ComfyUI لا يعني أن الفيديو جاهز. يجب تثبيت نموذج فيديو متوافق وnodes وسير عمل صحيح. خادم Render المجاني لا يوفر GPU للفيديو الثقيل؛ يلزم خادم GPU تملكه أو جهازك الخاص.</div>
+      </div>
       <div class="section-head"><div><h2>الخدمات المتاحة</h2><p id="integrationSummary">جارٍ تحميل الخدمات…</p></div><button class="secondary" id="refreshIntegrations">تحديث</button></div>
       <div id="integrationList" class="integration-grid"></div>
       <div class="section-head"><div><h2>اتصال الذكاء الاصطناعي</h2><p>إعداد الاتصال بالنماذج المستخدمة داخل الاستوديو.</p></div></div>
@@ -474,5 +498,6 @@ document.getElementById('createForm').addEventListener('submit',async event=>{
 });
 load();
 </script>
+<script src="/static/free-tools.js"></script>
 </body>
 </html>
