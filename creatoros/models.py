@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from enum import StrEnum
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, Boolean
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 def utcnow() -> datetime:
@@ -33,6 +33,7 @@ class Project(Base):
     visual_style: Mapped[str] = mapped_column(String(80), default="cinematic_3d")
     brief: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(24), default=ProjectStatus.DRAFT.value)
+    owner_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     tasks: Mapped[list["ProductionTask"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
@@ -52,3 +53,13 @@ class ProductionTask(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     project: Mapped[Project] = relationship(back_populates="tasks")
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    role: Mapped[str] = mapped_column(String(20), default="user")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

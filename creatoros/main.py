@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
-from creatoros.models import Project, ProductionTask
+from creatoros.models import Project, ProductionTask, User
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
 from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
@@ -33,44 +33,70 @@ app = FastAPI(title="CreatorOS API", version="0.3.0", lifespan=lifespan)
 SESSION_COOKIE = "creatoros_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 
+def _session_signature(subject: str, expires_at: str) -> str:
+    import hashlib, hmac
+    return hmac.new(settings.api_key.encode(), (subject + ':' + expires_at).encode(), hashlib.sha256).hexdigest()
 
-def _session_signature(expires_at: str) -> str:
-    import hashlib
-    import hmac
-    return hmac.new(settings.api_key.encode("utf-8"), expires_at.encode("ascii"), hashlib.sha256).hexdigest()
-
+def _session_subject(token: str) -> str | None:
+    import hmac, time
+    try:
+        subject, expires_at, signature = token.split('.', 2)
+        if not expires_at.isdigit() or int(expires_at) < int(time.time()): return None
+        return subject if hmac.compare_digest(signature, _session_signature(subject, expires_at)) else None
+    except (ValueError, TypeError): return None
 
 def _valid_session(token: str) -> bool:
-    import hmac
+    return _session_subject(token) is not None
+
+def _password_hash(password: str) -> str:
+    import hashlib, secrets
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 310000)
+    return salt.hex() + '$' + digest.hex()
+
+def _password_ok(password: str, stored: str) -> bool:
+    import hashlib, hmac
     try:
-        expires_at, signature = token.split(".", 1)
-        if not expires_at.isdigit() or int(expires_at) < int(__import__("time").time()):
-            return False
-        return hmac.compare_digest(signature, _session_signature(expires_at))
-    except (ValueError, TypeError):
-        return False
+        salt, digest = stored.split('$', 1)
+        actual = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), 310000).hex()
+        return hmac.compare_digest(actual, digest)
+    except (ValueError, TypeError): return False
 
+def _set_user_cookie(response: Response, user_id: str) -> None:
+    import time
+    expires = str(int(time.time()) + SESSION_TTL_SECONDS)
+    response.set_cookie(SESSION_COOKIE, user_id + '.' + expires + '.' + _session_signature(user_id, expires),
+                        max_age=SESSION_TTL_SECONDS, httponly=True, secure=True, samesite='lax', path='/')
 
-@app.middleware("http")
+@app.middleware('http')
 async def protect_private_api(request: Request, call_next):
-    """Protect private routes with a legacy API key or a short-lived signed browser session."""
     path = request.url.path
-    if path in {"/", "/health", "/auth/session"} or path.startswith("/static/"):
+    if path in {'/', '/health', '/auth/session', '/auth/register', '/auth/login'} or path.startswith('/static/'):
         return await call_next(request)
-    if settings.environment.lower() not in {"production", "staging"}:
+    if settings.environment.lower() not in {'production', 'staging'}: return await call_next(request)
+    if not settings.api_key or settings.api_key == 'change-me':
+        return JSONResponse(status_code=503, content={'detail': 'CreatorOS server authentication is not configured'})
+    supplied = request.headers.get('X-CreatorOS-Key', '')
+    if supplied and secrets.compare_digest(supplied, settings.api_key):
+        request.state.user_id = None; request.state.user_role = 'owner'
         return await call_next(request)
-    if not settings.api_key or settings.api_key == "change-me":
-        return JSONResponse(status_code=503, content={"detail": "CreatorOS API authentication is not configured"})
-    supplied = request.headers.get("X-CreatorOS-Key", "")
-    cookie = request.cookies.get(SESSION_COOKIE, "")
-    key_ok = bool(supplied) and secrets.compare_digest(supplied, settings.api_key)
-    session_ok = bool(cookie) and _valid_session(cookie)
-    if not key_ok and not session_ok:
-        return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
-    if session_ok and not key_ok and request.method not in {"GET", "HEAD", "OPTIONS"}:
-        origin = request.headers.get("origin", "")
-        if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
-            return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
+    subject = _session_subject(request.cookies.get(SESSION_COOKIE, ''))
+    if not subject: return JSONResponse(status_code=401, content={'detail': 'Sign in to CreatorOS to continue'})
+    async with SessionLocal() as session:
+        user = await session.get(User, subject)
+        if not user or not user.is_active: return JSONResponse(status_code=401, content={'detail': 'Account is unavailable'})
+        request.state.user_id = user.id; request.state.user_role = user.role
+        import re
+        match = re.search(r'/projects/([^/]+)', path)
+        if match:
+            project = await session.get(Project, match.group(1))
+            if not project: return JSONResponse(status_code=404, content={'detail': 'Project not found'})
+            if user.role != 'owner' and project.owner_id != user.id:
+                return JSONResponse(status_code=404, content={'detail': 'Project not found'})
+    if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
+        origin = request.headers.get('origin', '')
+        if not origin or origin.rstrip('/') != str(request.base_url).rstrip('/'):
+            return JSONResponse(status_code=403, content={'detail': 'Cross-origin request blocked'})
     return await call_next(request)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -97,35 +123,75 @@ def task_json(t: ProductionTask):
 class AuthSessionRequest(BaseModel):
     api_key: str = Field(min_length=32, max_length=512)
 
+class AccountCredentials(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=10, max_length=200)
 
-@app.post("/auth/session")
+@app.post('/auth/register', status_code=201)
+async def register_account(payload: AccountCredentials, response: Response):
+    email = payload.email.strip().lower()
+    if '@' not in email or '.' not in email.rsplit('@', 1)[-1]: raise HTTPException(422, 'أدخل بريداً إلكترونياً صحيحاً')
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == email))
+        if user: raise HTTPException(409, 'هذا البريد محجوز أو مسجل بالفعل')
+        user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role='user', is_active=True)
+        session.add(user)
+        await session.commit(); _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}
+
+@app.post('/auth/owner/setup')
+async def setup_owner_account(payload: AccountCredentials, response: Response, x_creatoros_key: str | None = Header(default=None)):
+    if not settings.owner_email.strip() or payload.email.strip().lower() != settings.owner_email.strip().lower():
+        raise HTTPException(403, 'Owner email does not match the configured owner')
+    if not x_creatoros_key or not secrets.compare_digest(x_creatoros_key, settings.api_key):
+        raise HTTPException(401, 'Owner setup authorization failed')
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == settings.owner_email.strip().lower()))
+        if not user: raise HTTPException(503, 'Owner bootstrap is not initialized')
+        user.password_hash = _password_hash(payload.password); user.role = 'owner'; user.is_active = True
+        await session.commit(); _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}
+@app.post('/auth/login')
+async def login_account(payload: AccountCredentials, response: Response):
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == payload.email.strip().lower()))
+        if not user or not user.is_active or user.password_hash == '!setup-required!' or not _password_ok(payload.password, user.password_hash):
+            raise HTTPException(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة')
+        _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'user': {'id': user.id, 'email': user.email, 'role': user.role}}
+
+@app.get('/auth/me')
+async def current_account(request: Request):
+    subject = _session_subject(request.cookies.get(SESSION_COOKIE, ''))
+    if not subject: raise HTTPException(401, 'Sign in to CreatorOS')
+    async with SessionLocal() as session:
+        user = await session.get(User, subject)
+        if not user or not user.is_active: raise HTTPException(401, 'Account is unavailable')
+        return {'id': user.id, 'email': user.email, 'role': user.role}
+
+@app.post('/auth/session')
 async def create_auth_session(payload: AuthSessionRequest, response: Response):
-    """Exchange the owner API key for a short-lived HttpOnly browser session."""
-    if not settings.api_key or settings.api_key == "change-me":
-        raise HTTPException(503, "CreatorOS authentication is not configured")
-    if not secrets.compare_digest(payload.api_key, settings.api_key):
-        raise HTTPException(401, "Invalid CreatorOS admin key")
-    import time
-    expires_at = str(int(time.time()) + SESSION_TTL_SECONDS)
-    token = expires_at + "." + _session_signature(expires_at)
-    response.set_cookie(
-        key=SESSION_COOKIE, value=token, max_age=SESSION_TTL_SECONDS,
-        httponly=True, secure=True, samesite="strict", path="/",
-    )
-    return {"authenticated": True, "expires_in": SESSION_TTL_SECONDS}
+    if not settings.api_key or settings.api_key == 'change-me' or not secrets.compare_digest(payload.api_key, settings.api_key):
+        raise HTTPException(401, 'Invalid CreatorOS admin key')
+    if not settings.owner_email.strip(): raise HTTPException(503, 'Set CREATOROS_OWNER_EMAIL to enable owner bootstrap')
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User).where(User.email == settings.owner_email.strip().lower()))
+        if not user: raise HTTPException(503, 'Owner account is not initialized')
+        _set_user_cookie(response, user.id)
+        return {'authenticated': True, 'expires_in': SESSION_TTL_SECONDS}
 
-
-@app.get("/auth/session")
+@app.get('/auth/session')
 async def auth_session_status(request: Request):
-    token = request.cookies.get(SESSION_COOKIE, "")
-    return {"authenticated": bool(token and _valid_session(token))}
+    subject = _session_subject(request.cookies.get(SESSION_COOKIE, ''))
+    if not subject: return {'authenticated': False}
+    async with SessionLocal() as session:
+        user = await session.get(User, subject)
+        return {'authenticated': bool(user and user.is_active), 'user': {'email': user.email, 'role': user.role} if user and user.is_active else None}
 
-
-@app.delete("/auth/session")
+@app.delete('/auth/session')
 async def delete_auth_session(response: Response):
-    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
-    return {"authenticated": False}
-
+    response.delete_cookie(key=SESSION_COOKIE, path='/', secure=True, httponly=True, samesite='lax')
+    return {'authenticated': False}
 
 @app.get("/health")
 async def health():
@@ -564,9 +630,9 @@ async def agents():
     return [{"key": a.key, "title": a.title, "responsibility": a.responsibility} for a in AGENTS.values()]
 
 @app.post("/projects", status_code=201)
-async def create_project(payload: ProjectCreate):
+async def create_project(payload: ProjectCreate, request: Request):
     async with SessionLocal() as session:
-        project = Project(id=str(uuid4()), **payload.model_dump())
+        project = Project(id=str(uuid4()), owner_id=getattr(request.state, "user_id", None), **payload.model_dump())
         session.add(project)
         await session.flush()
         tasks = await create_feature_pipeline(session, project)
@@ -574,9 +640,12 @@ async def create_project(payload: ProjectCreate):
         return {"project": project_json(project), "tasks_created": len(tasks)}
 
 @app.get("/projects")
-async def list_projects():
+async def list_projects(request: Request):
     async with SessionLocal() as session:
-        projects = (await session.scalars(select(Project).order_by(Project.created_at.desc()))).all()
+        query = select(Project).order_by(Project.created_at.desc())
+        if getattr(request.state, "user_role", "owner") != "owner":
+            query = query.where(Project.owner_id == getattr(request.state, "user_id", None))
+        projects = (await session.scalars(query)).all()
         return [project_json(p) for p in projects]
 
 @app.get("/projects/{project_id}")

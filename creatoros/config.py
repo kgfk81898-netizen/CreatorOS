@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite+aiosqlite:///./data/creatoros.db"
     api_key: str = "change-me"
+    owner_email: str = ""
     fal_key: str = ""
     fal_video_endpoint: str = ""
     luma_api_key: str = ""
