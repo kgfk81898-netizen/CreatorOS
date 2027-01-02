@@ -67,3 +67,35 @@ def test_normalize_failure():
     })
     assert result["status"] == "failed"
     assert result["failure_code"] == "quota"
+
+
+
+def test_h3_builds_first_frame_image_to_video_payload():
+    payload = build_h3_payload("A cinematic scene", first_frame_image="https://cdn.example/frame.jpg")
+    assert payload["content"][1]["role"] == "first_frame"
+    assert payload["ratio"] == "adaptive"
+
+
+def test_h3_builds_multi_image_reference_payload():
+    payload = build_h3_payload("Keep the same character", reference_images=[
+        "https://cdn.example/character.jpg", "https://cdn.example/location.jpg"
+    ])
+    assert [item["role"] for item in payload["content"][1:]] == ["reference_image", "reference_image"]
+
+
+def test_h3_rejects_mixed_first_frame_and_reference_images():
+    with pytest.raises(ValueError, match="cannot be combined"):
+        build_h3_payload("A scene", first_frame_image="https://cdn.example/frame.jpg",
+                         reference_images=["https://cdn.example/ref.jpg"])
+
+
+@pytest.mark.parametrize("url", ["http://cdn.example/frame.jpg", "file:///tmp/frame.jpg",
+                                  "https://user:pass@cdn.example/frame.jpg"])
+def test_h3_rejects_unsafe_image_reference_urls(url):
+    with pytest.raises(ValueError, match="HTTPS"):
+        build_h3_payload("A scene", first_frame_image=url)
+
+
+def test_h3_rejects_more_than_nine_reference_images():
+    with pytest.raises(ValueError, match="at most 9"):
+        build_h3_payload("A scene", reference_images=[f"https://cdn.example/{i}.jpg" for i in range(10)])

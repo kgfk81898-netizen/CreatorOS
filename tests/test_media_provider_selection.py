@@ -20,10 +20,10 @@ def test_selects_minimax_before_luma_when_fal_is_not_configured(duration):
         duration_seconds=duration,
     )
     assert selected is not None
-    assert selected.name == "minimax_hailuo_2_3"
+    assert selected.name == "minimax_h3"
 
 
-@pytest.mark.parametrize("duration", [5, 10])
+@pytest.mark.parametrize("duration", [5, 10, 15])
 def test_uses_luma_when_minimax_is_not_eligible(duration):
     selected = select_video_provider(
         minimax_api_key="", luma_api_key="luma-secret", duration_seconds=duration,

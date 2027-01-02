@@ -1020,6 +1020,26 @@ async def generate_shot(project_id: str, shot_id: str):
                 shot.provider_response_url = job["response_url"]
                 shot.provider_name = "fal"
                 provider_name = "fal"
+            elif selection and selection.name == "minimax_h3":
+                from creatoros.minimax_provider import MiniMaxH3Provider, build_h3_payload
+                # First-frame and multi-reference modes are mutually exclusive in H3.
+                first_frame = shot.start_frame_uri if (shot.start_frame_uri or "").startswith("https://") else None
+                h3_references = [] if first_frame else [
+                    asset.uri for asset in references
+                    if asset.approved and (asset.uri or "").startswith("https://")
+                ][:9]
+                h3_payload = build_h3_payload(
+                    prompt=prompt, model="MiniMax-H3-Lite", resolution="768P",
+                    duration=shot.duration_seconds, ratio=shot.aspect_ratio or "16:9",
+                    generate_audio=True, first_frame_image=first_frame,
+                    reference_images=h3_references,
+                )
+                job = await MiniMaxH3Provider().submit(h3_payload)
+                shot.provider_job_id = job["provider_task_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = ""
+                shot.provider_name = "minimax_h3"
+                provider_name = "minimax_h3"
             elif selection and selection.name == "minimax_hailuo_2_3":
                 from creatoros.minimax_provider import MiniMaxHailuoProvider
                 payload = MiniMaxHailuoProvider.build_payload(
@@ -1086,7 +1106,19 @@ async def get_shot_generation(project_id: str, shot_id: str):
             raise HTTPException(409, "No provider job has been submitted for this shot")
         try:
             result = None
-            if shot.provider_name == "minimax_hailuo_2_3":
+            if shot.provider_name == "minimax_h3":
+                from creatoros.minimax_provider import MiniMaxH3Provider
+                status = await MiniMaxH3Provider().status(shot.provider_job_id)
+                state = str(status.get("status", "")).lower()
+                if state == "succeeded" and status.get("media_url"):
+                    shot.asset_url = status["media_url"]
+                    shot.status = "review"
+                elif state == "failed":
+                    shot.status = "failed"
+                    shot.provider_error = str(status.get("failure_message") or status.get("failure_code") or "MiniMax H3 generation failed")[:2000]
+                else:
+                    shot.status = "processing" if state == "running" else "queued"
+            elif shot.provider_name == "minimax_hailuo_2_3":
                 from creatoros.minimax_provider import MiniMaxHailuoProvider
                 status = await MiniMaxHailuoProvider().status(shot.provider_job_id)
                 state = str(status.get("status", "")).lower()

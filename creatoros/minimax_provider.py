@@ -40,6 +40,8 @@ def build_h3_payload(
     ratio: str = "16:9",
     generate_audio: bool = False,
     callback_url: str | None = None,
+    first_frame_image: str | None = None,
+    reference_images: list[str] | None = None,
 ) -> dict[str, Any]:
     if not prompt.strip():
         raise ValueError("prompt must not be empty")
@@ -67,12 +69,27 @@ def build_h3_payload(
     if callback_url and not callback_url.startswith("https://"):
         raise ValueError("callback_url must use HTTPS")
 
+    from urllib.parse import urlparse
+    refs = list(reference_images or [])
+    if first_frame_image and refs:
+        raise ValueError("MiniMax H3 first-frame mode cannot be combined with reference images")
+    if len(refs) > 9:
+        raise ValueError("MiniMax H3 accepts at most 9 reference images")
+    for image_url in ([first_frame_image] if first_frame_image else []) + refs:
+        parsed = urlparse(image_url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("MiniMax H3 image references must be public HTTPS URLs")
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    if first_frame_image:
+        content.append({"type": "image_url", "image_url": first_frame_image, "role": "first_frame"})
+    else:
+        content.extend({"type": "image_url", "image_url": url, "role": "reference_image"} for url in refs)
     payload: dict[str, Any] = {
         "model": model,
-        "content": [{"type": "text", "text": prompt}],
+        "content": content,
         "resolution": resolution,
         "duration": duration,
-        "ratio": ratio,
+        "ratio": "adaptive" if first_frame_image else ratio,
         "generate_audio": generate_audio,
         "response_format": "task",
     }
