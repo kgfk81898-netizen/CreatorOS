@@ -16,7 +16,7 @@ It exposes:
 ## Free local production stack
 
 - ComfyUI + open-weight video/image workflows: requires a reachable local or privately hosted machine with a compatible GPU and installed model weights. It is not free cloud compute.
-- Ollama: local script, research and planning models; requires local compute and model downloads. It does not render video.
+- Ollama: local script, research and planning models; requires local compute and model downloads. It does not render video. In free-only production mode, the creative assistant may use Ollama when configured; the remote LiteLLM gateway is disabled.
 - Blender and Godot: free/open-source local 3D and game tools.
 - FFmpeg: free local media assembly, audio mixing, transcoding and subtitles.
 - Poly Haven: public asset API and CC0 assets.
