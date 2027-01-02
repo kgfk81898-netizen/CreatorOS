@@ -83,3 +83,57 @@ byId("localCheck")?.addEventListener("click", async () => {
     }
   } catch(error) { target.textContent="تعذر الفحص: "+error.message; }
 });
+
+
+const gpuStatus = byId("gpuStatus");
+byId("gpuSubmit")?.addEventListener("click", async () => {
+  const prompt = byId("gpuPrompt").value.trim();
+  if (prompt.length < 12) { gpuStatus.textContent = "اكتب وصفاً من 12 حرفاً على الأقل."; return; }
+  gpuStatus.textContent = "جارٍ إضافة المهمة إلى قائمة الانتظار...";
+  try {
+    const job = await freeApi("/free-tools/gpu/jobs", {method:"POST", body:JSON.stringify({prompt, seconds:2})});
+    gpuStatus.textContent = "أُضيفت المهمة: " + job.id + " — الحالة: في الانتظار. شغّل دفتر Kaggle لمعالجتها.";
+    byId("gpuPrompt").value = "";
+    await refreshGpuJobs();
+  } catch (error) { gpuStatus.textContent = "تعذر إنشاء المهمة: " + error.message; }
+});
+
+byId("gpuTokenCreate")?.addEventListener("click", async () => {
+  const status = byId("gpuTokenStatus"), field = byId("gpuTokenValue");
+  if (!confirm("إنشاء رمز جديد سيُلغي أي رمز سابق لعامل Kaggle. هل تريد المتابعة؟")) return;
+  status.textContent = "جارٍ إنشاء الرمز...";
+  field.hidden = true; field.value = "";
+  try {
+    const data = await freeApi("/free-tools/gpu/worker-token", {method:"POST", body:"{}"});
+    field.value = data.token; field.hidden = false;
+    status.textContent = "انسخ الرمز الآن وأضفه في Kaggle Secrets بالاسم CREATOROS_GPU_WORKER_TOKEN. لن نعرضه مرة أخرى.";
+  } catch (error) { status.textContent = "تعذر إنشاء الرمز: " + error.message; }
+});
+
+async function refreshGpuJobs() {
+  const target = byId("gpuJobs");
+  if (!target) return;
+  try {
+    const data = await freeApi("/free-tools/gpu/jobs");
+    target.replaceChildren();
+    if (!data.jobs.length) {
+      const empty = document.createElement("div"); empty.className = "empty"; empty.textContent = "لا توجد مهام بعد."; target.append(empty); return;
+    }
+    for (const job of data.jobs) {
+      const item = document.createElement("div"); item.className = "integration";
+      const title = document.createElement("b"); title.textContent = job.status === "completed" ? "اكتمل الفيديو" : job.status === "queued" ? "في الانتظار" : job.status === "running" ? "قيد التوليد" : "فشل التوليد";
+      const prompt = document.createElement("p"); prompt.textContent = job.prompt;
+      const meta = document.createElement("small"); meta.textContent = new Date(job.created_at).toLocaleString() + " · " + job.id;
+      item.append(title, prompt, meta);
+      if (job.error) { const error=document.createElement("small"); error.textContent=job.error; item.append(error); }
+      if (job.video_url) {
+        const link=document.createElement("a"); link.href=job.video_url; link.textContent="تنزيل الفيديو MP4"; link.download="creatoros-"+job.id+".mp4"; item.append(link);
+      }
+      target.append(item);
+    }
+  } catch (error) {
+    target.textContent = error.message.includes("Sign in") ? "سجّل الدخول بحساب المالك لعرض مهام GPU." : "تعذر تحميل المهام: " + error.message;
+  }
+}
+byId("gpuRefresh")?.addEventListener("click", refreshGpuJobs);
+refreshGpuJobs();
