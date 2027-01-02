@@ -1029,7 +1029,7 @@ async def generate_shot(project_id: str, shot_id: str):
                     if asset.approved and (asset.uri or "").startswith("https://")
                 ][:9]
                 h3_payload = build_h3_payload(
-                    prompt=prompt, model="MiniMax-H3-Lite", resolution="768P",
+                    prompt=prompt, model="MiniMax-H3" if first_frame else "MiniMax-H3-Lite", resolution="768P",
                     duration=shot.duration_seconds, ratio=shot.aspect_ratio or "16:9",
                     generate_audio=True, first_frame_image=first_frame,
                     reference_images=h3_references,

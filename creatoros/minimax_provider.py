@@ -107,6 +107,7 @@ def normalize_h3_task(data: dict[str, Any]) -> dict[str, Any]:
         "succeeded": "succeeded",
         "failed": "failed",
         "cancelled": "failed",
+        "expired": "failed",
     }
     status = status_map.get(raw_status, "unknown")
     content = task.get("content") or {}
@@ -118,8 +119,8 @@ def normalize_h3_task(data: dict[str, Any]) -> dict[str, Any]:
         "provider_task_id": task.get("id") or task.get("task_id"),
         "status": status,
         "media_url": media_url,
-        "failure_code": task.get("error_code") or task.get("base_resp", {}).get("status_code"),
-        "failure_message": task.get("error_message") or task.get("base_resp", {}).get("status_msg"),
+        "failure_code": task.get("error_code") or (task.get("error") or {}).get("code") or task.get("base_resp", {}).get("status_code"),
+        "failure_message": task.get("error_message") or (task.get("error") or {}).get("message") or task.get("base_resp", {}).get("status_msg"),
         "model": task.get("model"),
         "resolution": task.get("resolution"),
         "duration": task.get("duration"),

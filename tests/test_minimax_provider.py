@@ -99,3 +99,23 @@ def test_h3_rejects_unsafe_image_reference_urls(url):
 def test_h3_rejects_more_than_nine_reference_images():
     with pytest.raises(ValueError, match="at most 9"):
         build_h3_payload("A scene", reference_images=[f"https://cdn.example/{i}.jpg" for i in range(10)])
+
+
+
+def test_h3_first_frame_uses_full_model_because_lite_rejects_adaptive_ratio():
+    payload = build_h3_payload(
+        "A scene", model="MiniMax-H3", resolution="768P",
+        first_frame_image="https://cdn.example/frame.jpg",
+    )
+    assert payload["model"] == "MiniMax-H3"
+    assert payload["ratio"] == "adaptive"
+
+
+def test_h3_normalizes_expired_task_and_nested_error():
+    result = normalize_h3_task({
+        "task": {"id": "123", "status": "expired",
+                 "error": {"code": "expired", "message": "Task expired"}}
+    })
+    assert result["status"] == "failed"
+    assert result["failure_code"] == "expired"
+    assert result["failure_message"] == "Task expired"
