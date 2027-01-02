@@ -20,10 +20,16 @@ It exposes:
 - FFmpeg: free local media assembly, audio mixing, transcoding and subtitles.
 - Poly Haven: public asset API and CC0 assets.
 
-No paid GPU service or paid API is called by the `/free-tools` endpoints. A hosted cloud GPU that advertises only a temporary trial is not treated as a sustainable free provider.
+No paid GPU service or paid API is called by the `/free-tools` endpoints. The free-only app entrypoint also blocks paid Meshy/fal routes and the unrestricted MCP gateway, and filters the integration catalog to free/local options. A hosted cloud GPU that advertises only a temporary trial is not treated as a sustainable free provider.
 
 ## Important limits
 
 "Free software" does not mean "free hosted compute". High-quality AI video generation needs substantial GPU memory and time. On a machine without a suitable GPU, the local video workflow cannot run at useful speed. CreatorOS should report this as unavailable rather than silently switch to a paid provider or claim that a mock result is a generated video.
 
 TTS.ai's anonymous quota is provider-enforced and per source IP; a shared server IP may mean users share that quota. The provider can change or suspend its free tier. The result URL is temporary and should be downloaded to project storage by a later archival integration.
+
+## Deployment and local connectivity
+
+The local-status endpoint probes the URLs configured on the **CreatorOS backend host**. If CreatorOS is running on Render, `localhost` refers to the Render container, not the user's phone or home PC. To use ComfyUI/Ollama from a separate computer, run CreatorOS and the worker on the same machine, or configure a secure HTTPS endpoint reachable from the backend. Do not expose an unauthenticated ComfyUI instance to the public internet.
+
+The dashboard currently provides real TTS submission/polling, Poly Haven catalogue search, and local-service diagnostics. It does not yet provide a ready-made Wan/LTX video workflow, media archival, or an end-to-end video render button. A successful ComfyUI health check alone does not prove that a compatible video model/workflow is installed.
