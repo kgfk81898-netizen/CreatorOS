@@ -315,7 +315,7 @@ function renderShot(shot){
   if(!shot.provider_job_id&&!['queued','processing','review'].includes(shot.status)){
     const approve=document.createElement('button');approve.className='secondary';approve.textContent=shot.generation_approved?'تمت الموافقة':'الموافقة على تكلفة التوليد';
     approve.addEventListener('click',async()=>{
-      const credits=Number(shot.duration_seconds)===5?100:300;const raw=window.prompt('التكلفة التقديرية لهذه اللقطة هي '+credits+' وحدة لهذه اللقطة ('+shot.duration_seconds+' ثوانٍ). قد تختلف التكلفة حسب مزود الفيديو المتصل. أدخل تقديراً بالدولار من لوحة المزود. لن يتم التوليد الآن.');
+      const raw=window.prompt('أدخل تقديراً بالدولار لهذه اللقطة ('+shot.duration_seconds+' ثوانٍ) وفق سعر المزود المتصل. هذا تقدير للتسجيل والموافقة فقط، وليس حداً أقصى للخصم. لن يتم التوليد الآن.');
       if(raw===null)return;const cost=Number(raw);
       if(!Number.isFinite(cost)||cost<=0){document.getElementById('detailMessage').textContent='أدخل تقديراً صحيحاً أكبر من صفر.';return}
       try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/approve-generation',{method:'POST',body:JSON.stringify({estimated_cost_usd:cost})});await loadStoryboard();document.getElementById('detailMessage').textContent='تم اعتماد ميزانية هذه اللقطة. لم يُرسل طلب توليد بعد.'}
@@ -323,7 +323,7 @@ function renderShot(shot){
     });actions.append(approve);
     if(shot.generation_approved){
       const generate=document.createElement('button');generate.className='primary';generate.textContent='توليد الفيديو';
-      generate.disabled=![5,10].includes(Number(shot.duration_seconds));
+      generate.disabled=![5,6,10].includes(Number(shot.duration_seconds));
       generate.title=generate.disabled?'لا يدعم مزود الفيديو مدة هذه اللقطة':'';
       generate.addEventListener('click',async()=>{
         if(!window.confirm('سيتم إرسال هذه اللقطة إلى مزود الفيديو المتصل وقد تُخصم رسوم التوليد. هل تؤكد الإرسال؟'))return;
