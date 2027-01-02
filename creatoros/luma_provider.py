@@ -4,6 +4,7 @@ Uses the documented Luma Agents REST contract. It deliberately supports only
 Ray 3.2 video generation, 5s/10s durations, and explicit frame references.
 """
 from typing import Any
+from uuid import UUID
 import httpx
 from creatoros.config import settings
 
@@ -16,7 +17,7 @@ def build_ray32_payload(
     prompt: str,
     duration_seconds: int,
     aspect_ratio: str = "16:9",
-    resolution: str = "720p",
+    resolution: str = "1080p",
     start_frame_uri: str | None = None,
     end_frame_uri: str | None = None,
     keyframe_uris: list[str] | None = None,
@@ -59,6 +60,14 @@ def build_ray32_payload(
     return {"model": "ray-3.2", "type": "video", "prompt": prompt,
             "aspect_ratio": aspect_ratio, "video": video}
 
+def _validated_generation_id(value: str) -> str:
+    """Accept only the UUID identifiers returned by the Luma API."""
+    try:
+        return str(UUID(value))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("Luma generation id must be a valid UUID") from exc
+
+
 class LumaRay32Provider:
     def __init__(self):
         if not settings.luma_api_key:
@@ -71,11 +80,14 @@ class LumaRay32Provider:
             response = await client.post(f"{BASE_URL}/generations", headers=self.headers, json=payload)
             response.raise_for_status()
             data = response.json()
-        if not data.get("id"):
+        generation_id = data.get("id")
+        if not generation_id:
             raise RuntimeError("Luma response did not include generation id")
-        return {"request_id": data["id"], "status_url": f"{BASE_URL}/generations/{data['id']}"}
+        generation_id = _validated_generation_id(generation_id)
+        return {"request_id": generation_id, "status_url": f"{BASE_URL}/generations/{generation_id}"}
 
     async def status(self, generation_id: str) -> dict[str, Any]:
+        generation_id = _validated_generation_id(generation_id)
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.get(f"{BASE_URL}/generations/{generation_id}", headers=self.headers)
             response.raise_for_status()
