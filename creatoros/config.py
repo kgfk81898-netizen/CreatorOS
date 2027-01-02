@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     elevenlabs_model_id: str = "eleven_multilingual_v2"
     # Local agent inference: no provider API key or paid cloud account required.
     # Leave the URL empty to use the explicitly-labelled deterministic mock mode.
+    openhands_base_url: str = ""
+    openhands_api_key: str = ""
+    openhands_model: str = "openhands_maintenance"
+    openhands_timeout_seconds: int = 1800
+    render_api_key: str = ""
+    render_workflow_slug: str = ""
     ollama_base_url: str = ""
     ollama_model: str = "qwen2.5:14b-instruct"
     ollama_timeout_seconds: int = 1800

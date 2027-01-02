@@ -5,6 +5,8 @@ from uuid import uuid4
 import secrets
 from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
+from render.client.errors import RenderError
+from render.public_api.types import UNSET
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask, User
@@ -538,6 +540,79 @@ async def comfyui_history(prompt_id: str, x_creatoros_key: str | None = Header(d
         return await get_workflow_history(prompt_id)
     except ComfyUIError as exc:
         raise HTTPException(502, str(exc))
+
+
+@app.get("/maintenance/openhands/runs/{run_id}")
+async def openhands_run_status(run_id: str, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    if not run_id.startswith("frn-") or len(run_id) > 100 or len(run_id) < 8:
+        raise HTTPException(422, "Invalid Render flow run ID")
+    if not settings.render_api_key:
+        raise HTTPException(503, "Render workflow API access is not configured")
+    try:
+        from render import RenderAsync
+        client = RenderAsync(token=settings.render_api_key)
+        run = await client.workflows.get_flow_run(run_id)
+        status = getattr(run.status, "value", str(run.status))
+        result = getattr(run, "results", UNSET) if status == "succeeded" else None
+        error = getattr(run, "error", UNSET) if status == "failed" else None
+        started_at = getattr(run, "started_at", UNSET)
+        completed_at = getattr(run, "completed_at", UNSET)
+        if result is UNSET:
+            result = None
+        if error is UNSET:
+            error = None
+        if started_at is UNSET:
+            started_at = None
+        if completed_at is UNSET:
+            completed_at = None
+        return {
+            "run_id": run_id,
+            "status": status,
+            "started_at": started_at.isoformat() if hasattr(started_at, "isoformat") else None,
+            "completed_at": completed_at.isoformat() if hasattr(completed_at, "isoformat") else None,
+            "result": result,
+            "error": str(error)[:2000] if error else None,
+        }
+    except RenderError as exc:
+        raise HTTPException(502, "Could not retrieve maintenance workflow status: " + type(exc).__name__)
+
+
+class OpenHandsDispatchRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=12000)
+    approved: bool = False
+    request_id: str = Field(min_length=8, max_length=120)
+    commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+
+@app.get("/maintenance/openhands/health")
+async def openhands_health(x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    from creatoros.openhands_provider import OpenHandsError, check_openhands
+    try:
+        return await check_openhands()
+    except OpenHandsError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/maintenance/openhands/dispatch", status_code=202)
+async def openhands_dispatch(payload: OpenHandsDispatchRequest, x_creatoros_key: str | None = Header(default=None)):
+    _check_mcp_api_key(x_creatoros_key)
+    if payload.approved is not True:
+        raise HTTPException(403, "Agent execution requires explicit approval")
+    if not settings.render_api_key or not settings.render_workflow_slug:
+        raise HTTPException(503, "Durable maintenance workflow is not configured")
+    try:
+        from render import RenderAsync
+        client = RenderAsync(token=settings.render_api_key)
+        run = await client.workflows.start_flow(
+            settings.render_workflow_slug,
+            {"prompt": payload.prompt, "approved": True, "commit_sha": payload.commit_sha, "request_id": payload.request_id},
+            idempotency_key=payload.request_id,
+        )
+        return {"provider": "render_workflows", "status": getattr(run.status, "value", str(run.status)), "run_id": run.id}
+    except (RenderError, ValueError, TypeError) as exc:
+        raise HTTPException(502, "Could not start the durable maintenance workflow: " + type(exc).__name__)
 
 
 class MCPToolCall(BaseModel):
