@@ -11,6 +11,8 @@ from creatoros.free_app import app
     [
         ("/integrations/meshy/text-to-3d", "POST", {"prompt": "test"}),
         ("/mcp/servers", "GET", None),
+        ("/ai/models", "GET", None),
+        ("/research/search", "POST", {"query": "test"}),
         ("/projects/demo/shots/demo/generate", "POST", None),
         ("/projects/demo/shots/demo/generation", "GET", None),
         ("/projects/demo/shots/demo/approve-generation", "POST", {"estimated_cost_usd": 1}),
@@ -47,3 +49,13 @@ async def test_integration_catalog_only_lists_free_local_tools():
     assert "ollama" in ids
     assert "meshy" not in ids
     assert "fal" not in ids
+
+
+@pytest.mark.asyncio
+async def test_local_diagnostics_are_exposed():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        status = await client.get("/free-tools/local-status")
+        capabilities = await client.get("/free-tools/comfyui/capabilities")
+    assert status.status_code == 200
+    assert capabilities.status_code == 200
+    assert capabilities.json()["connected"] is False
