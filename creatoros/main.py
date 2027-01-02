@@ -1000,20 +1000,58 @@ async def generate_shot(project_id: str, shot_id: str):
             ("Keyframe references: " + ", ".join(shot.keyframe_uris)) if shot.keyframe_uris else "",
             character_context, reference_context, world_context, prop_context,
         ] if part)
+        # Provider credentials belong to the CreatorOS server, never to the
+        # signed-in user. Prefer the configured fal queue endpoint; use Luma
+        # automatically when fal is not configured and the shot fits Ray 3.2.
+        from creatoros.media_provider_selection import select_video_provider
+        selection = select_video_provider(
+            fal_key=settings.fal_key,
+            fal_video_endpoint=settings.fal_video_endpoint,
+            luma_api_key=settings.luma_api_key,
+            duration_seconds=shot.duration_seconds,
+        )
         try:
-            provider = FalQueueProvider()
-            job = await provider.submit({"prompt": prompt, "duration": shot.duration_seconds})
+            if selection and selection.name == "fal":
+                provider = FalQueueProvider()
+                job = await provider.submit({"prompt": prompt, "duration": shot.duration_seconds})
+                shot.provider_job_id = job["request_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = job["response_url"]
+                shot.provider_name = "fal"
+                provider_name = "fal"
+            elif selection and selection.name == "luma_ray_3_2":
+                from creatoros.luma_provider import LumaRay32Provider, build_ray32_payload
+                if shot.duration_seconds not in (5, 10):
+                    raise HTTPException(422, "No configured provider supports this shot duration; choose 5 or 10 seconds for the available Luma fallback")
+                luma_payload = build_ray32_payload(
+                    prompt=prompt, duration_seconds=shot.duration_seconds,
+                    aspect_ratio=shot.aspect_ratio,
+                    start_frame_uri=shot.start_frame_uri,
+                    end_frame_uri=shot.end_frame_uri,
+                    keyframe_uris=shot.keyframe_uris,
+                    keyframe_indexes=shot.keyframe_indexes,
+                )
+                job = await LumaRay32Provider().submit(luma_payload)
+                shot.provider_job_id = job["request_id"]
+                shot.provider_status_url = job["status_url"]
+                shot.provider_response_url = job["status_url"]
+                shot.provider_name = "luma_ray_3_2"
+                provider_name = "luma_ray_3_2"
+            else:
+                raise HTTPException(
+                    503,
+                    "Video generation is not configured on CreatorOS yet. The platform administrator must connect a server-side video provider; users do not need to enter API keys.",
+                )
+        except HTTPException:
+            raise
         except ProviderNotConfigured as exc:
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Provider submission failed: " + str(exc)[:200])
-        shot.provider_job_id = job["request_id"]
-        shot.provider_status_url = job["status_url"]
-        shot.provider_response_url = job["response_url"]
-        shot.provider_name = "fal"
         shot.status = "queued"
         await session.commit()
-        return {"shot_id": shot.id, "provider": "fal", "request_id": shot.provider_job_id, "status": "queued"}
+        return {"shot_id": shot.id, "provider": provider_name,
+                "request_id": shot.provider_job_id, "status": "queued"}
 
 @app.get("/projects/{project_id}/shots/{shot_id}/generation")
 async def get_shot_generation(project_id: str, shot_id: str):
@@ -1029,22 +1067,41 @@ async def get_shot_generation(project_id: str, shot_id: str):
         if not shot.provider_status_url:
             raise HTTPException(409, "No provider job has been submitted for this shot")
         try:
-            provider = FalQueueProvider()
-            status = await provider.status(shot.provider_status_url)
-            state = status.get("status", "unknown").lower()
             result = None
-            if state == "completed" and shot.provider_response_url:
-                result = await provider.result(shot.provider_response_url)
-                # Do not assume a model-specific output schema; expose the result and
-                # let the frontend/user approve the correct media URL explicitly.
-                shot.status = "review"
-            elif state in {"failed", "error"}:
-                shot.status = "failed"
-                shot.provider_error = str(status.get("error", "Provider job failed"))[:2000]
+            if shot.provider_name == "luma_ray_3_2":
+                from creatoros.luma_provider import LumaRay32Provider
+                status = await LumaRay32Provider().status(shot.provider_job_id)
+                state = str(status.get("state", "unknown")).lower()
+                if state == "completed":
+                    outputs = status.get("output") or []
+                    video_url = next((item.get("url") for item in outputs if item.get("type") == "video" and item.get("url")), None)
+                    if video_url:
+                        shot.asset_url = video_url
+                        shot.status = "review"
+                    else:
+                        shot.status = "failed"
+                        shot.provider_error = "Luma completed without a video URL"
+                elif state == "failed":
+                    shot.status = "failed"
+                    shot.provider_error = str(status.get("failure_reason") or status.get("failure_code") or "Luma generation failed")[:2000]
+                else:
+                    shot.status = "processing" if state in {"dreaming", "processing", "rendering"} else "queued"
             else:
-                shot.status = "processing" if state in {"in_progress", "running"} else "queued"
+                provider = FalQueueProvider()
+                status = await provider.status(shot.provider_status_url)
+                state = str(status.get("status", "unknown")).lower()
+                if state == "completed" and shot.provider_response_url:
+                    result = await provider.result(shot.provider_response_url)
+                    shot.status = "review"
+                elif state in {"failed", "error"}:
+                    shot.status = "failed"
+                    shot.provider_error = str(status.get("error", "Provider job failed"))[:2000]
+                else:
+                    shot.status = "processing" if state in {"in_progress", "running"} else "queued"
             await session.commit()
-            return {"shot_id": shot.id, "status": shot.status, "provider_status": status, "result": result}
+            return {"shot_id": shot.id, "provider": shot.provider_name,
+                    "status": shot.status, "provider_status": status, "result": result,
+                    "asset_url": shot.asset_url}
         except ProviderNotConfigured as exc:
             raise HTTPException(503, str(exc))
         except Exception as exc:
