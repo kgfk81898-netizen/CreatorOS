@@ -240,7 +240,7 @@ function renderShot(shot){
   if(!shot.provider_job_id&&!['queued','processing','review'].includes(shot.status)){
     const approve=document.createElement('button');approve.className='secondary';approve.textContent=shot.generation_approved?'تمت الموافقة':'الموافقة على تكلفة التوليد';
     approve.addEventListener('click',async()=>{
-      const raw=window.prompt('أدخل تقدير التكلفة بالدولار لهذه اللقطة فقط وفق سعر حساب Luma الحالي. لن يتم التوليد الآن.');
+      const credits=Number(shot.duration_seconds)===5?100:300;const raw=window.prompt('تقدير Luma Ray 3.2 عند 720p هو '+credits+' Credits لهذه اللقطة ('+shot.duration_seconds+' ثوانٍ). قيمة الدولار تختلف حسب خطة حسابك في Luma. أدخل ما يعادلها بالدولار من لوحة Luma. لن يتم التوليد الآن.');
       if(raw===null)return;const cost=Number(raw);
       if(!Number.isFinite(cost)||cost<=0){document.getElementById('detailMessage').textContent='أدخل تقديراً صحيحاً أكبر من صفر.';return}
       try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/approve-generation',{method:'POST',body:JSON.stringify({estimated_cost_usd:cost})});await loadStoryboard();document.getElementById('detailMessage').textContent='تم اعتماد ميزانية هذه اللقطة. لم يُرسل طلب توليد بعد.'}
