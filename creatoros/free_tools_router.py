@@ -77,6 +77,61 @@ async def local_services_status():
             "note": "A connected ComfyUI server still needs compatible video models and a valid API-format workflow."}
 
 
+
+@router.get("/comfyui/capabilities")
+async def comfyui_capabilities():
+    """Inspect ComfyUI's installed node types and model choices without submitting a job."""
+    base = os.getenv("CREATOROS_COMFYUI_BASE_URL", "").strip().rstrip("/")
+    if not base:
+        return {"configured": False, "connected": False, "message": "ComfyUI endpoint is not configured"}
+    parsed = urlparse(base)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise HTTPException(400, "Invalid ComfyUI endpoint URL")
+    if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise HTTPException(400, "Remote ComfyUI endpoints must use HTTPS")
+    headers = {}
+    token = os.getenv("CREATOROS_COMFYUI_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get(base + "/object_info", headers=headers)
+            response.raise_for_status()
+            nodes = response.json()
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not inspect ComfyUI node metadata")
+    if not isinstance(nodes, dict):
+        raise HTTPException(502, "ComfyUI returned invalid node metadata")
+    model_fields = {"ckpt_name", "unet_name", "vae_name", "clip_name", "model_name"}
+    model_choices = {}
+    for node_name, node in nodes.items():
+        if not isinstance(node, dict):
+            continue
+        required = (node.get("input") or {}).get("required") or {}
+        for field_name, spec in required.items():
+            if field_name in model_fields and isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], list):
+                choices = [str(value) for value in spec[0]]
+                if choices:
+                    model_choices[f"{node_name}.{field_name}"] = choices[:200]
+    names = [name.lower() for name in model_choices.values() for name in name]
+    all_models = [model for choices in model_choices.values() for model in choices]
+    lower_models = [model.lower() for model in all_models]
+    video_families = {
+        "wan": any("wan" in name for name in lower_models),
+        "ltx": any("ltx" in name for name in lower_models),
+        "hunyuan": any("hunyuan" in name for name in lower_models),
+        "svd": any("svd" in name or "stable-video" in name for name in lower_models),
+    }
+    video_nodes = [name for name in nodes if any(token in name.lower() for token in ("video", "wan", "ltx", "hunyuan", "svd"))]
+    return {
+        "configured": True, "connected": True,
+        "node_count": len(nodes), "video_related_nodes": video_nodes[:100],
+        "model_choices": model_choices,
+        "detected_video_model_families": [name for name, found in video_families.items() if found],
+        "ready_for_video_generation": any(video_families.values()) and bool(video_nodes),
+        "warning": "Detection is heuristic. A compatible workflow, custom nodes, VRAM and model dependencies still need validation."
+    }
+
 @router.post("/tts", status_code=202)
 async def free_tts(payload: FreeTTSRequest):
     try:
