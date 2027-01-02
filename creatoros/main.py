@@ -14,6 +14,7 @@ from creatoros.workflow import create_feature_pipeline
 from creatoros.config import settings
 from creatoros.integrations import list_integrations, get_integration
 from creatoros.mcp_gateway import (MCPGatewayError, list_mcp_servers, discover_mcp_tools, call_mcp_tool)
+from creatoros.mcp_registry import MCPRegistryError, search_registry
 
 runner = WorkflowRunner()
 
@@ -545,6 +546,17 @@ class MCPToolCall(BaseModel):
     tool_name: str = Field(min_length=1, max_length=160)
     arguments: dict = Field(default_factory=dict)
     approved: bool = False
+
+
+@app.get("/mcp/registry/search")
+async def mcp_registry_search(search: str, limit: int = 30, x_creatoros_key: str | None = Header(default=None)):
+    """Search official MCP server metadata. Discovery never installs or executes a server."""
+    _check_mcp_api_key(x_creatoros_key)
+    try:
+        return await search_registry(search, limit)
+    except MCPRegistryError as exc:
+        status = 422 if "must contain" in str(exc) or "too long" in str(exc) or "Limit" in str(exc) else 502
+        raise HTTPException(status, str(exc))
 
 
 @app.get("/mcp/servers")
