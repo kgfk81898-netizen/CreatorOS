@@ -15,7 +15,7 @@ Set credentials as CreatorOS environment variables. Do not commit keys to Git or
 | Google Gemini | `CREATOROS_GEMINI_API_KEY` | `gemini-2.5-flash` | Free-tier availability and request limits vary by model/account |
 | Groq | `CREATOROS_GROQ_API_KEY` | `openai/gpt-oss-120b` | Free-plan rate limits are model-specific |
 | Cohere Trial | `CREATOROS_COHERE_API_KEY` | `command-a-plus-05-2026` | Trial key: up to 1,000 calls/month; Chat rate limit 20 RPM |
-| NVIDIA NIM | `CREATOROS_NVIDIA_API_KEY` | `nvidia/nemotron-3.5-super-120b-a12b` | Free serverless endpoints for development; model availability and limits can change |
+| NVIDIA NIM | `CREATOROS_NVIDIA_API_KEY` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Free serverless endpoints for development; model availability and limits can change |
 | OpenRouter | `CREATOROS_OPENROUTER_API_KEY` | `openrouter/free` | Uses the free-only router; do not configure paid fallback models |
 
 Optional model overrides:
