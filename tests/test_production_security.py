@@ -41,5 +41,5 @@ def test_studio_unlock_and_research_handlers_are_registered_outside_project_subm
     create = html.index("document.getElementById('createForm').addEventListener")
     assert unlock < create
     assert research < create
-    assert "state.adminKey=key;" in html
+    assert "state.adminKey=key;" not in html
     assert "await load();" in html[unlock:create]
