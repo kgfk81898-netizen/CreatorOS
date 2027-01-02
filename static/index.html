@@ -144,7 +144,7 @@
     </div>
   </aside>
   <main>
-    <div class="topbar"><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="crumb">CREATOROS <span style="color:#526078">/</span> <b id="crumbName">الرئيسية</b></div></div><div class="top-actions"><input id="adminKey" type="password" autocomplete="off" placeholder="مفتاح إدارة CreatorOS" aria-label="مفتاح إدارة CreatorOS" style="width:min(240px,38vw);background:#101520;border:1px solid #263246;border-radius:10px;padding:10px;color:#edf2fb"><button class="secondary" type="button" id="unlockAI">فتح مساحة العمل</button><button class="icon-btn" id="refreshBtn" title="تحديث البيانات" aria-label="تحديث البيانات">↻</button><button class="primary" id="newProjectTop">＋ مشروع جديد</button></div></div>
+    <div class="topbar"><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="crumb">CREATOROS <span style="color:#526078">/</span> <b id="crumbName">الرئيسية</b></div></div><div class="top-actions"><input id="accountEmail" type="email" autocomplete="username" placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" style="width:min(190px,24vw);background:#101520;border:1px solid #263246;border-radius:10px;padding:10px;color:#edf2fb"><input id="accountPassword" type="password" autocomplete="current-password" placeholder="كلمة المرور" aria-label="كلمة المرور" style="width:min(150px,18vw);background:#101520;border:1px solid #263246;border-radius:10px;padding:10px;color:#edf2fb"><button class="secondary" type="button" id="unlockAI">دخول</button><button class="secondary" type="button" id="registerAccount">إنشاء حساب</button><button class="secondary" type="button" id="logoutAccount" hidden>خروج</button><button class="icon-btn" id="refreshBtn" title="تحديث البيانات" aria-label="تحديث البيانات">↻</button><button class="primary" id="newProjectTop">＋ مشروع جديد</button></div></div>
 
     <section class="page active" id="page-overview">
       <div class="hero"><div class="hero-content"><div class="eyebrow">استوديو صناعة الأفلام</div><h1>من الفكرة<br><em>إلى الشاشة.</em></h1><p class="lead">كل مشاريعك ومراحلها الإبداعية في مكان واحد. اعرف ما اكتمل، وما ينتظرك، وما الخطوة التالية.</p><div class="hero-actions"><button class="primary" id="startProject">＋ ابدأ مشروعاً</button><button class="secondary" id="exploreTools">استكشف الأدوات</button></div></div><div class="hero-meta">Imagine · Build · Direct · Deliver</div></div>
@@ -257,7 +257,7 @@
 </div>
 <script>
 const state={projects:[],agents:[],integrations:[],activeProject:null,activeTasks:[],scenes:[],shots:[],characters:[],adminKey:"",copilotConversation:[],copilotDeliverables:{}};
-async function api(path,options={},authRetried=false){const headers={'Content-Type':'application/json'};if(state.adminKey)headers['X-CreatorOS-Key']=state.adminKey;let response=await fetch(path,{credentials:'same-origin',...options,headers:{...headers,...(options.headers||{})}});if(response.status===401&&!authRetried&&!path.startsWith('/auth/')){const key=(document.getElementById('adminKey')?.value||'').trim()||window.prompt('تسجيل دخول CreatorOS: أدخل مفتاح الإدارة الذي حفظته لديك');if(key){const login=await fetch('/auth/session',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key})});if(login.ok){const input=document.getElementById('adminKey');if(input){input.value='';input.placeholder='جلسة الإدارة نشطة'}const status=document.getElementById('apiStatus');if(status)status.textContent='تم تسجيل الدخول — جلسة آمنة نشطة';return api(path,options,true)}let detail='مفتاح الإدارة غير صحيح';try{const data=await login.json();detail=data.detail||detail}catch{}throw new Error(detail)}throw new Error('تعذر تسجيل الدخول إلى CreatorOS. تحقق من مفتاح الإدارة.')}if(!response.ok){let detail='Request failed ('+response.status+')';try{const data=await response.json();detail=data.detail||detail}catch{}throw new Error(detail)}return response.json()}
+async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});if(!response.ok){let detail='Request failed ('+response.status+')';try{const data=await response.json();detail=data.detail||detail}catch{}throw new Error(detail)}return response.json()}
 function page(name){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===name));document.getElementById('crumbName').textContent=({overview:'الرئيسية',projects:'Productions',integrations:'Tool Library',create:'New production',detail:'Production control room'})[name]||name;document.getElementById('sidebar').classList.remove('open');window.scrollTo({top:0,behavior:'smooth'});if(name==='create')setTimeout(()=>document.getElementById('title').focus(),80)}
 function goCreate(){page('create')}
 function statusClass(value){return ['running','completed','failed'].includes(String(value).toLowerCase())?String(value).toLowerCase():''}
@@ -375,22 +375,34 @@ document.querySelectorAll('.nav button').forEach(button=>button.addEventListener
 document.getElementById('refreshIntegrations').onclick=load;
 document.getElementById('menuBtn').onclick=()=>document.getElementById('sidebar').classList.toggle('open');
 
-document.getElementById('unlockAI').onclick=async()=>{
-  const input=document.getElementById('adminKey');
-  const key=input.value.trim();
+async function submitAccount(register=false){
+  const email=document.getElementById('accountEmail').value.trim();
+  const password=document.getElementById('accountPassword').value;
   const status=document.getElementById('apiStatus');
-  if(!key){status.textContent='أدخل مفتاح الإدارة مرة واحدة لفتح جلسة آمنة';return}
-  const button=document.getElementById('unlockAI');button.disabled=true;status.textContent='جارٍ إنشاء جلسة آمنة…';
+  const button=document.getElementById(register?'registerAccount':'unlockAI');
+  if(!email||!password){status.textContent='أدخل البريد الإلكتروني وكلمة المرور';return}
+  button.disabled=true;status.textContent=register?'جارٍ إنشاء الحساب…':'جارٍ تسجيل الدخول…';
   try{
-    const response=await fetch('/auth/session',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key})});
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(data.detail||'تعذر تسجيل الدخول');
-    state.adminKey='';input.value='';input.placeholder='جلسة الإدارة نشطة';
-    status.textContent='تم فتح مساحة العمل — جلسة آمنة لمدة 12 ساعة';status.style.color='#83d9ac';
-    await load();await loadAIModels();
-  }catch(error){status.textContent=error.message;status.style.color='#ffabb5'}
+    await api(register?'/auth/register':'/auth/session',{method:'POST',body:JSON.stringify({email,password})});
+    document.getElementById('accountPassword').value='';
+    document.getElementById('accountPassword').placeholder='تم تسجيل الدخول';
+    document.getElementById('logoutAccount').hidden=false;
+    document.getElementById('unlockAI').hidden=true;
+    document.getElementById('registerAccount').hidden=true;
+    document.getElementById('accountEmail').readOnly=true;
+    status.textContent='تم تسجيل الدخول';
+    await load();
+  }catch(error){status.textContent=error.message}
   finally{button.disabled=false}
+}
+document.getElementById('unlockAI').onclick=()=>submitAccount(false);
+document.getElementById('registerAccount').onclick=()=>submitAccount(true);
+document.getElementById('logoutAccount').onclick=async()=>{
+  try{await api('/auth/session',{method:'DELETE'});location.reload()}catch(error){document.getElementById('apiStatus').textContent=error.message}
 };
+async function restoreAccountSession(){
+  try{const result=await api('/auth/session');if(result.authenticated){document.getElementById('logoutAccount').hidden=false;document.getElementById('unlockAI').hidden=true;document.getElementById('registerAccount').hidden=true;document.getElementById('accountEmail').value=(result.user&&result.user.email)||'حساب المالك';document.getElementById('accountEmail').readOnly=true;document.getElementById('accountPassword').hidden=true;document.getElementById('apiStatus').textContent='جلسة الحساب نشطة';await load()}}catch{}
+}
 document.getElementById('refreshAI').onclick=loadAIModels;
 
 document.getElementById('researchForm').addEventListener('submit',async event=>{
