@@ -36,12 +36,12 @@ def test_studio_unlock_and_research_handlers_are_registered_outside_project_subm
     from pathlib import Path
 
     html = Path(__file__).resolve().parents[1].joinpath("static", "index.html").read_text(encoding="utf-8")
-    unlock = html.index("document.getElementById('unlockAI').onclick")
     research = html.index("document.getElementById('researchForm').addEventListener")
     create = html.index("document.getElementById('createForm').addEventListener")
-    assert unlock < create
     assert research < create
     assert "state.adminKey=key;" not in html
+    assert "auth/register" in html
+    assert "مفتاح إدارة CreatorOS" not in html
     assert "await load();" in html[unlock:create]
 
 
