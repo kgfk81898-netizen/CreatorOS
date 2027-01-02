@@ -13,6 +13,8 @@ PAID_OR_UNRESTRICTED_PATHS = (
     "/integrations/meshy/",
     "/mcp/",
 )
+PAID_SHOT_SUFFIXES = ("/generate", "/generation", "/approve-generation")
+FREE_INTEGRATIONS = {"comfyui", "ollama", "ffmpeg", "blender", "godot", "unreal_engine", "unity", "poly_haven"}
 
 @app.middleware("http")
 async def enforce_free_only_mode(request: Request, call_next):
