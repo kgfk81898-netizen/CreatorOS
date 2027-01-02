@@ -13,7 +13,8 @@ from creatoros.runner import WorkflowRunner
 from creatoros.workflow import create_feature_pipeline
 from creatoros.config import settings
 from creatoros.integrations import list_integrations, get_integration
-from creatoros.mcp_gateway import (MCPGatewayError, list_mcp_servers, discover_mcp_tools, call_mcp_tool)\nfrom creatoros.mcp_registry import MCPRegistryError, search_registry
+from creatoros.mcp_gateway import (MCPGatewayError, list_mcp_servers, discover_mcp_tools, call_mcp_tool)
+from creatoros.mcp_registry import MCPRegistryError, search_registry
 
 runner = WorkflowRunner()
 
