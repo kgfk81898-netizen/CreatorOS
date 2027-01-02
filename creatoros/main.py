@@ -1192,7 +1192,7 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             destination = root / project_id / (shot_id + ".mp4")
             try:
                 info = await download_luma_video(url, destination, settings.media_max_bytes)
-                probe = await probe_video(destination)
+                probe = await probe_video(destination, settings.ffprobe_binary)
             except MediaIngestError as exc:
                 raise HTTPException(502, str(exc))
             shot.asset_url = destination.as_uri()
@@ -1263,7 +1263,7 @@ async def assemble_project_picture_cut(project_id: str):
         try:
             input_paths = [local_media_path(shot.asset_url, root) for shot in shots]
             for path in input_paths:
-                await probe_video(path)
+                await probe_video(path, settings.ffprobe_binary)
             output_dir = (root / project_id).resolve()
             if not output_dir.is_relative_to(root):
                 raise MediaIngestError("Invalid project media directory")
@@ -1272,7 +1272,7 @@ async def assemble_project_picture_cut(project_id: str):
                 input_paths, output_path, settings.ffmpeg_binary,
                 settings.assembly_timeout_seconds
             )
-            probe = await probe_video(output_path)
+            probe = await probe_video(output_path, settings.ffprobe_binary)
             return {"project_id": project_id, "status": "review_cut_created",
                     "clip_count": len(input_paths), "output_path": str(output_path),
                     "size_bytes": result["size_bytes"], "sha256": result["sha256"],
@@ -1354,7 +1354,7 @@ async def finish_project_film(project_id: str, payload: FinishFilmRequest):
                 [track.gain for track in payload.audio_tracks],
                 output, subtitles_path, settings.ffmpeg_binary,
                 settings.assembly_timeout_seconds)
-            probe = await probe_video(output)
+            probe = await probe_video(output, settings.ffprobe_binary)
             return {"project_id": project_id, "status": "final_review_created",
                     "output_path": str(output), "size_bytes": result["size_bytes"],
                     "sha256": result["sha256"], "audio_track_count": result["audio_track_count"],
