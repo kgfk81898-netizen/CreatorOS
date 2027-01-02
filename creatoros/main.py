@@ -820,7 +820,7 @@ async def generate_shot(project_id: str, shot_id: str):
         if location:
             world_context = f"Location {location.name}: {location.visual_description}. Lighting: {location.lighting_rules}. Geography: {location.geography_rules}"
         prop_context = "\\n".join(f"Prop {p.name}: {p.description}. Continuity: {p.continuity_rules}" for p in props)
-        prompt = "\\n".join(part for part in [
+        prompt = "\n".join(part for part in [
             shot.visual_prompt or shot.description,
             ("Camera: " + shot.camera) if shot.camera else "",
             ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
@@ -1192,7 +1192,7 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             destination = root / project_id / (shot_id + ".mp4")
             try:
                 info = await download_luma_video(url, destination, settings.media_max_bytes)
-                probe = await probe_video(destination)
+                probe = await probe_video(destination, settings.ffprobe_binary)
             except MediaIngestError as exc:
                 raise HTTPException(502, str(exc))
             shot.asset_url = destination.as_uri()
@@ -1208,6 +1208,27 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Luma archive failed: " + str(exc)[:200])
+
+
+@app.get("/projects/{project_id}/shots/{shot_id}/media")
+async def get_archived_shot_media(project_id: str, shot_id: str):
+    """Serve only an already-archived shot file contained in the configured media root."""
+    from pathlib import Path
+    from creatoros.media_pipeline import local_media_path, MediaIngestError
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.asset_url:
+            raise HTTPException(409, "This shot has no archived media yet")
+        try:
+            path = local_media_path(shot.asset_url, Path(settings.media_storage_dir))
+        except MediaIngestError as exc:
+            raise HTTPException(409, "Archive this Luma result before previewing it") from exc
+        return FileResponse(path, media_type="video/mp4", filename=f"creatoros-shot-{shot.number}.mp4")
 
 
 @app.post("/projects/{project_id}/assemble-picture-cut")
@@ -1242,7 +1263,7 @@ async def assemble_project_picture_cut(project_id: str):
         try:
             input_paths = [local_media_path(shot.asset_url, root) for shot in shots]
             for path in input_paths:
-                await probe_video(path)
+                await probe_video(path, settings.ffprobe_binary)
             output_dir = (root / project_id).resolve()
             if not output_dir.is_relative_to(root):
                 raise MediaIngestError("Invalid project media directory")
@@ -1251,7 +1272,7 @@ async def assemble_project_picture_cut(project_id: str):
                 input_paths, output_path, settings.ffmpeg_binary,
                 settings.assembly_timeout_seconds
             )
-            probe = await probe_video(output_path)
+            probe = await probe_video(output_path, settings.ffprobe_binary)
             return {"project_id": project_id, "status": "review_cut_created",
                     "clip_count": len(input_paths), "output_path": str(output_path),
                     "size_bytes": result["size_bytes"], "sha256": result["sha256"],
@@ -1263,6 +1284,25 @@ async def assemble_project_picture_cut(project_id: str):
             raise HTTPException(422, str(exc))
         except Exception as exc:
             raise HTTPException(502, "Picture assembly failed: " + str(exc)[:300])
+
+
+@app.get("/projects/{project_id}/review-cut")
+async def download_project_review_cut(project_id: str):
+    """Serve the assembled project MP4 from the project's own media directory."""
+    from pathlib import Path
+    from creatoros.media_pipeline import MediaIngestError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        root = Path(settings.media_storage_dir).resolve()
+        project_dir = (root / project_id).resolve()
+        if not project_dir.is_relative_to(root):
+            raise HTTPException(400, "Invalid project media directory")
+        path = project_dir / "review-cut.mp4"
+        if not path.is_file():
+            raise HTTPException(409, "Create the picture review cut first")
+        return FileResponse(path, media_type="video/mp4", filename=f"creatoros-{project_id}-review-cut.mp4")
 
 
 class AudioTrackInput(BaseModel):
@@ -1314,7 +1354,7 @@ async def finish_project_film(project_id: str, payload: FinishFilmRequest):
                 [track.gain for track in payload.audio_tracks],
                 output, subtitles_path, settings.ffmpeg_binary,
                 settings.assembly_timeout_seconds)
-            probe = await probe_video(output)
+            probe = await probe_video(output, settings.ffprobe_binary)
             return {"project_id": project_id, "status": "final_review_created",
                     "output_path": str(output), "size_bytes": result["size_bytes"],
                     "sha256": result["sha256"], "audio_track_count": result["audio_track_count"],

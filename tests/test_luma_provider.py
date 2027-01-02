@@ -30,3 +30,8 @@ def test_ray32_rejects_unsupported_duration_and_non_https_reference():
         build_ray32_payload("test", 6)
     with pytest.raises(ValueError, match="HTTPS"):
         build_ray32_payload("test", 5, keyframe_uris=["http://example.com/a.png"], keyframe_indexes=[0])
+
+
+def test_ray32_accepts_supported_five_and_ten_second_durations():
+    assert build_ray32_payload("A cinematic scene", 5)["video"]["duration"] == "5s"
+    assert build_ray32_payload("A cinematic scene", 10)["video"]["duration"] == "10s"
