@@ -315,30 +315,31 @@ function renderShot(shot){
   if(!shot.provider_job_id&&!['queued','processing','review'].includes(shot.status)){
     const approve=document.createElement('button');approve.className='secondary';approve.textContent=shot.generation_approved?'تمت الموافقة':'الموافقة على تكلفة التوليد';
     approve.addEventListener('click',async()=>{
-      const credits=Number(shot.duration_seconds)===5?100:300;const raw=window.prompt('تقدير Luma Ray 3.2 عند 720p هو '+credits+' Credits لهذه اللقطة ('+shot.duration_seconds+' ثوانٍ). قيمة الدولار تختلف حسب خطة حسابك في Luma. أدخل ما يعادلها بالدولار من لوحة Luma. لن يتم التوليد الآن.');
+      const credits=Number(shot.duration_seconds)===5?100:300;const raw=window.prompt('التكلفة التقديرية لهذه اللقطة هي '+credits+' وحدة لهذه اللقطة ('+shot.duration_seconds+' ثوانٍ). قد تختلف التكلفة حسب مزود الفيديو المتصل. أدخل تقديراً بالدولار من لوحة المزود. لن يتم التوليد الآن.');
       if(raw===null)return;const cost=Number(raw);
       if(!Number.isFinite(cost)||cost<=0){document.getElementById('detailMessage').textContent='أدخل تقديراً صحيحاً أكبر من صفر.';return}
       try{await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/approve-generation',{method:'POST',body:JSON.stringify({estimated_cost_usd:cost})});await loadStoryboard();document.getElementById('detailMessage').textContent='تم اعتماد ميزانية هذه اللقطة. لم يُرسل طلب توليد بعد.'}
       catch(error){document.getElementById('detailMessage').textContent='تعذرت الموافقة: '+error.message}
     });actions.append(approve);
     if(shot.generation_approved){
-      const generate=document.createElement('button');generate.className='primary';generate.textContent='توليد عبر Luma Ray 3.2';
+      const generate=document.createElement('button');generate.className='primary';generate.textContent='توليد الفيديو';
       generate.disabled=![5,10].includes(Number(shot.duration_seconds));
-      generate.title=generate.disabled?'Luma Ray 3.2 supports 5 or 10 second shots only':'';
+      generate.title=generate.disabled?'لا يدعم مزود الفيديو مدة هذه اللقطة':'';
       generate.addEventListener('click',async()=>{
-        if(!window.confirm('سيتم إرسال هذه اللقطة إلى Luma وقد تُخصم التكلفة المقدرة التي وافقت عليها. هل تؤكد الإرسال؟'))return;
-        generate.disabled=true;document.getElementById('detailMessage').textContent='جارٍ إرسال اللقطة إلى Luma…';
-        try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/generate-luma',{method:'POST'});await loadStoryboard();document.getElementById('detailMessage').textContent='تم إرسال المهمة إلى Luma. معرّف المهمة: '+result.generation_id}
-        catch(error){document.getElementById('detailMessage').textContent='فشل إرسال Luma: '+error.message;generate.disabled=false}
+        if(!window.confirm('سيتم إرسال هذه اللقطة إلى مزود الفيديو المتصل وقد تُخصم رسوم التوليد. هل تؤكد الإرسال؟'))return;
+        generate.disabled=true;document.getElementById('detailMessage').textContent='جارٍ إرسال اللقطة إلى مزود الفيديو…';
+        try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/generate',{method:'POST'});await loadStoryboard();document.getElementById('detailMessage').textContent='تم إرسال مهمة الفيديو. معرّف المهمة: '+result.generation_id}
+        catch(error){document.getElementById('detailMessage').textContent='فشل إرسال مهمة الفيديو: '+error.message;generate.disabled=false}
       });actions.append(generate);
     }
   }
-  if(shot.provider_name==='luma_ray_3_2'&&shot.provider_job_id){
-    const poll=document.createElement('button');poll.className='secondary';poll.textContent='تحديث حالة Luma';
-    poll.addEventListener('click',async()=>{poll.disabled=true;try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/generation-luma');meta.textContent=shot.duration_seconds+' sec · '+result.status;document.getElementById('detailMessage').textContent='Luma: '+result.provider_state+' · '+result.status+(result.url_expiry_note?' · '+result.url_expiry_note:'');await loadStoryboard()}catch(error){document.getElementById('detailMessage').textContent='تعذر تحديث حالة Luma: '+error.message}finally{poll.disabled=false}});actions.append(poll);
-    if(shot.status==='review'&&!(shot.asset_url||'').startsWith('file://')){
+  if(shot.provider_job_id&&['fal','luma_ray_3_2','minimax_hailuo_2_3'].includes(shot.provider_name)){
+    const providerLabel=shot.provider_name==='minimax_hailuo_2_3'?'MiniMax Hailuo 2.3':shot.provider_name==='luma_ray_3_2'?'Luma Ray 3.2':'fal';
+    const poll=document.createElement('button');poll.className='secondary';poll.textContent='تحديث حالة '+providerLabel;
+    poll.addEventListener('click',async()=>{poll.disabled=true;try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/generation');meta.textContent=shot.duration_seconds+' sec · '+result.status;document.getElementById('detailMessage').textContent=providerLabel+': '+result.status;await loadStoryboard()}catch(error){document.getElementById('detailMessage').textContent='تعذر تحديث حالة '+providerLabel+': '+error.message}finally{poll.disabled=false}});actions.append(poll);
+    if(shot.status==='review'&&!(shot.asset_url||'').startsWith('file://')&&['luma_ray_3_2','minimax_hailuo_2_3'].includes(shot.provider_name)){
       const archive=document.createElement('button');archive.className='primary';archive.textContent='أرشفة MP4 على الخادم';
-      archive.addEventListener('click',async()=>{archive.disabled=true;document.getElementById('detailMessage').textContent='جارٍ تنزيل الفيديو والتحقق منه…';try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/archive-luma',{method:'POST'});await loadStoryboard();document.getElementById('detailMessage').textContent='تمت أرشفة MP4 محلياً والتحقق منه. الحجم: '+result.archive.size_bytes+' bytes · SHA-256: '+result.archive.sha256+' · التخزين الحالي على قرص الخادم وليس تخزيناً دائماً.'}catch(error){document.getElementById('detailMessage').textContent='فشلت الأرشفة: '+error.message;archive.disabled=false}});actions.append(archive);
+      archive.addEventListener('click',async()=>{archive.disabled=true;document.getElementById('detailMessage').textContent='جارٍ تنزيل الفيديو والتحقق منه…';try{const endpoint=shot.provider_name==='minimax_hailuo_2_3'?'archive-minimax':'archive-luma';const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/'+endpoint,{method:'POST'});await loadStoryboard();document.getElementById('detailMessage').textContent='تمت أرشفة MP4 محلياً والتحقق منه. الحجم: '+result.archive.size_bytes+' bytes · SHA-256: '+result.archive.sha256+' · التخزين الحالي على قرص الخادم وليس تخزيناً دائماً.'}catch(error){document.getElementById('detailMessage').textContent='فشلت الأرشفة: '+error.message;archive.disabled=false}});actions.append(archive);
     }
   }
   card.append(actions);return card;

@@ -1456,6 +1456,50 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             raise HTTPException(502, "Luma archive failed: " + str(exc)[:200])
 
 
+@app.post("/projects/{project_id}/shots/{shot_id}/archive-minimax")
+async def archive_minimax_shot(project_id: str, shot_id: str):
+    """Refresh, safely download, probe and archive a completed MiniMax video."""
+    from pathlib import Path
+    from creatoros.minimax_provider import MiniMaxHailuoProvider, MiniMaxNotConfigured
+    from creatoros.media_pipeline import download_luma_video, probe_video, MediaIngestError
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if shot.provider_name != "minimax_hailuo_2_3" or not shot.provider_job_id:
+            raise HTTPException(409, "No MiniMax Hailuo generation exists for this shot")
+        try:
+            data = await MiniMaxHailuoProvider().status(shot.provider_job_id)
+            if str(data.get("status", "")).lower() != "success":
+                raise HTTPException(409, "MiniMax generation is not completed yet")
+            url = data.get("download_url")
+            if not url:
+                raise HTTPException(502, "Completed MiniMax generation has no downloadable video")
+            root = Path(settings.media_storage_dir).resolve()
+            destination = root / project_id / (shot_id + ".mp4")
+            try:
+                info = await download_luma_video(url, destination, settings.media_max_bytes)
+                probe = await probe_video(destination, settings.ffprobe_binary)
+            except MediaIngestError as exc:
+                raise HTTPException(502, str(exc))
+            shot.asset_url = destination.as_uri()
+            shot.status = "review"
+            shot.provider_error = None
+            await session.commit()
+            return {"shot_id": shot.id, "status": shot.status, "asset_url": shot.asset_url,
+                    "archive": info, "probe": probe,
+                    "note": "Media archived on this server's local disk. Back up the media directory; this is not cloud replication."}
+        except HTTPException:
+            raise
+        except MiniMaxNotConfigured as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, "MiniMax archive failed: " + str(exc)[:200])
+
+
 @app.get("/projects/{project_id}/shots/{shot_id}/media")
 async def get_archived_shot_media(project_id: str, shot_id: str):
     """Serve only an already-archived shot file contained in the configured media root."""
