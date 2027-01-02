@@ -36,7 +36,7 @@ class User(Base):
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     title: Mapped[str] = mapped_column(String(240))
     format: Mapped[str] = mapped_column(String(40), default="feature_film")
     target_minutes: Mapped[int] = mapped_column(Integer, default=90)
