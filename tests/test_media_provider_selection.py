@@ -53,3 +53,21 @@ def test_minimax_payload_validates_duration_and_resolution():
 def test_minimax_payload_rejects_overlong_prompt():
     with pytest.raises(ValueError):
         MiniMaxHailuoProvider.build_payload("x" * 2001, 6)
+
+
+
+def test_minimax_payload_uses_https_first_frame_as_image_to_video_input():
+    payload = MiniMaxHailuoProvider.build_payload(
+        "A cinematic scene", 6, first_frame_image="https://cdn.example.com/frame.jpg"
+    )
+    assert payload["first_frame_image"] == "https://cdn.example.com/frame.jpg"
+
+
+@pytest.mark.parametrize("url", [
+    "http://cdn.example.com/frame.jpg",
+    "file:///tmp/frame.jpg",
+    "https://user:pass@cdn.example.com/frame.jpg",
+])
+def test_minimax_payload_rejects_unsafe_first_frame_urls(url):
+    with pytest.raises(ValueError):
+        MiniMaxHailuoProvider.build_payload("A cinematic scene", 6, first_frame_image=url)

@@ -1024,7 +1024,7 @@ async def generate_shot(project_id: str, shot_id: str):
                 from creatoros.minimax_provider import MiniMaxHailuoProvider
                 payload = MiniMaxHailuoProvider.build_payload(
                     prompt=prompt, duration_seconds=shot.duration_seconds,
-                    resolution="768P",
+                    resolution="768P", first_frame_image=shot.start_frame_uri or None,
                 )
                 job = await MiniMaxHailuoProvider().submit(payload)
                 shot.provider_job_id = job["request_id"]

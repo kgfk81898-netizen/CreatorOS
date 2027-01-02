@@ -168,7 +168,11 @@ class MiniMaxHailuoProvider:
         self.headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
 
     @staticmethod
-    def build_payload(prompt: str, duration_seconds: int, resolution: str = "768P") -> dict[str, Any]:
+    def build_payload(
+        prompt: str, duration_seconds: int, resolution: str = "768P",
+        first_frame_image: str | None = None,
+    ) -> dict[str, Any]:
+        from urllib.parse import urlparse
         prompt = prompt.strip()
         if not prompt:
             raise ValueError("A non-empty video prompt is required")
@@ -180,13 +184,19 @@ class MiniMaxHailuoProvider:
             raise ValueError("Unsupported MiniMax Hailuo 2.3 resolution")
         if resolution == "1080P" and duration_seconds != 6:
             raise ValueError("MiniMax Hailuo 2.3 1080P is limited to 6 seconds")
-        return {
+        payload = {
             "model": "MiniMax-Hailuo-2.3",
             "prompt": prompt,
             "duration": duration_seconds,
             "resolution": resolution,
             "prompt_optimizer": True,
         }
+        if first_frame_image:
+            parsed = urlparse(first_frame_image)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("MiniMax first-frame reference must be a public HTTPS URL")
+            payload["first_frame_image"] = first_frame_image
+        return payload
 
     async def submit(self, payload: dict[str, Any]) -> dict[str, str]:
         # No retries: a timeout may happen after the provider accepted and billed the task.
