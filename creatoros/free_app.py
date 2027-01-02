@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse
 import creatoros.main as main_module
 from creatoros.config import settings
 from creatoros.free_tools_router import router as free_tools_router
-from creatoros.free_ai_router import router as free_ai_router\nfrom creatoros.hf_video_router import router as hf_video_router
+from creatoros.free_ai_router import router as free_ai_router
+from creatoros.hf_video_router import router as hf_video_router
 
 main_app = main_module.app
 
@@ -94,5 +95,6 @@ async def enforce_free_only_mode(request: Request, call_next):
 
 
 app.include_router(free_tools_router)
-app.include_router(free_ai_router)\napp.include_router(hf_video_router)
+app.include_router(free_ai_router)
+app.include_router(hf_video_router)
 app.mount("/", main_app)
