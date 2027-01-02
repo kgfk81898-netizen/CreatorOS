@@ -113,3 +113,12 @@ def test_free_ai_provider_status_never_exposes_credentials(monkeypatch):
     groq = next(item for item in providers if item["id"] == "groq")
     assert groq["configured"] is True
     assert "test-secret-value" not in str(providers)
+
+
+def test_cohere_trial_provider_can_be_configured(monkeypatch):
+    from creatoros.free_ai import provider_status
+    monkeypatch.setenv("CREATOROS_COHERE_API_KEY", "cohere-test-key")
+    providers = provider_status()
+    cohere = next(item for item in providers if item["id"] == "cohere")
+    assert cohere["configured"] is True
+    assert "cohere-test-key" not in str(providers)
