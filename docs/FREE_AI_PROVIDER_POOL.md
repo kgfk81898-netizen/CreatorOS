@@ -13,17 +13,17 @@ Set credentials as CreatorOS environment variables. Do not commit keys to Git or
 |---|---|---|---|
 | Cloudflare Workers AI | `CREATOROS_CLOUDFLARE_ACCOUNT_ID`, `CREATOROS_CLOUDFLARE_API_TOKEN` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Workers Free allocation: 10,000 Neurons/day; model availability and some model billing requirements vary |
 | Google Gemini | `CREATOROS_GEMINI_API_KEY` | `gemini-2.5-flash` | Free-tier availability and request limits vary by model/account |
-| Groq | `CREATOROS_GROQ_API_KEY` | `openai/gpt-oss-120b` | Free-plan rate limits are model-specific |
+| Groq | `CREATOROS_GROQ_API_KEY` | `openai/gpt-oss-120b` | Free-plan rate limits are model-specific |\n| Cohere Trial | `CREATOROS_COHERE_API_KEY` | `command-a-plus-05-2026` | Trial key: up to 1,000 calls/month; Chat rate limit 20 RPM |
 | OpenRouter | `CREATOROS_OPENROUTER_API_KEY` | `openrouter/free` | Uses the free-only router; do not configure paid fallback models |
 
 Optional model overrides:
 - `CREATOROS_CLOUDFLARE_MODEL`
 - `CREATOROS_GEMINI_MODEL`
-- `CREATOROS_GROQ_MODEL`
+- `CREATOROS_GROQ_MODEL`\n- `CREATOROS_COHERE_MODEL`
 - `CREATOROS_OPENROUTER_MODEL`
 
 Optional provider order:
-- `CREATOROS_FREE_AI_PROVIDER_ORDER=cloudflare,gemini,groq,openrouter`
+- `CREATOROS_FREE_AI_PROVIDER_ORDER=cloudflare,gemini,groq,cohere,openrouter`
 
 Only providers with all required credentials are activated. The router uses fixed vendor HTTPS endpoints, short timeouts, bounded output tokens, and sequential failover. It never tries a paid model or changes to a paid endpoint. Provider quota exhaustion, account eligibility, regional access and model retirement can still make a provider unavailable.
 
