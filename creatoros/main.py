@@ -1210,6 +1210,27 @@ async def archive_luma_shot(project_id: str, shot_id: str):
             raise HTTPException(502, "Luma archive failed: " + str(exc)[:200])
 
 
+@app.get("/projects/{project_id}/shots/{shot_id}/media")
+async def get_archived_shot_media(project_id: str, shot_id: str):
+    """Serve only an already-archived shot file contained in the configured media root."""
+    from pathlib import Path
+    from creatoros.media_pipeline import local_media_path, MediaIngestError
+    async with SessionLocal() as session:
+        shot = await session.get(Shot, shot_id)
+        if not shot:
+            raise HTTPException(404, "Shot not found")
+        scene = await session.get(Scene, shot.scene_id)
+        if not scene or scene.project_id != project_id:
+            raise HTTPException(404, "Shot not found in this project")
+        if not shot.asset_url:
+            raise HTTPException(409, "This shot has no archived media yet")
+        try:
+            path = local_media_path(shot.asset_url, Path(settings.media_storage_dir))
+        except MediaIngestError as exc:
+            raise HTTPException(409, "Archive this Luma result before previewing it") from exc
+        return FileResponse(path, media_type="video/mp4", filename=f"creatoros-shot-{shot.number}.mp4")
+
+
 @app.post("/projects/{project_id}/assemble-picture-cut")
 async def assemble_project_picture_cut(project_id: str):
     """Build a normalized, silent H.264 review cut from all archived project shots."""
