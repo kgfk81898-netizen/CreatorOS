@@ -221,7 +221,9 @@
           <div class="field">
             <label for="gpuPrompt">وصف اللقطة السينمائية</label>
             <textarea id="gpuPrompt" maxlength="1200" placeholder="مثال: لقطة سينمائية لشارع أوتاوا ليلاً بعد المطر، انعكاسات أضواء المدينة، حركة كاميرا بطيئة..."></textarea>
-            <button class="primary" type="button" id="gpuSubmit">إضافة إلى قائمة توليد الفيديو</button>
+            <button class="primary" type="button" id="hfVideoSubmit">توليد فيديو الآن عبر Hugging Face (مجاني)</button>
+            <div class="message" id="hfVideoStatus" role="status" aria-live="polite"></div>
+            <button class="secondary" type="button" id="gpuSubmit">إضافة إلى قائمة Kaggle / Colab الاحتياطية</button>
             <div class="message" id="gpuStatus" role="status" aria-live="polite"></div>
           </div>
           <div class="field">
