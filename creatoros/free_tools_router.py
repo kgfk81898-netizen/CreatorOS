@@ -53,6 +53,12 @@ async def free_tools_status():
             {"id": "kaggle-wan22", "name": "Kaggle + Wan 2.2 TI2V-5B", "cost": 0,
              "limits": "GPU quota and availability are controlled by Kaggle; notebook worker runs one queued job per session",
              "status": "manual-notebook-worker"},
+            {"id": "colab-wan22", "name": "Google Colab + Wan 2.2 TI2V-5B", "cost": 0,
+             "limits": "Free GPU availability and runtime limits are dynamic; notebook worker runs one queued job per session",
+             "status": "manual-notebook-worker"},
+            {"id": "lightning-ai-trial", "name": "Lightning AI GPU promotional credits", "cost": 0,
+             "limits": "Promotional credits are eligibility-dependent and finite; GPU compute is metered and may become billable",
+             "status": "optional-trial-not-auto-enabled"},
         ],
         "paid_providers": "Blocked by the free_app deployment middleware.",
     }
