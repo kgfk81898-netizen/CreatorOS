@@ -22,6 +22,8 @@ def select_video_provider(
 ) -> ProviderSelection | None:
     if fal_key.strip() and fal_video_endpoint.strip():
         return ProviderSelection("fal", "configured_server_credentials")
+    if minimax_api_key.strip() and 4 <= duration_seconds <= 15:
+        return ProviderSelection("minimax_h3", "configured_server_credentials")
     if minimax_api_key.strip() and duration_seconds in (6, 10):
         return ProviderSelection("minimax_hailuo_2_3", "configured_server_credentials")
     if luma_api_key.strip() and duration_seconds in (5, 10):
