@@ -5,7 +5,7 @@ from uuid import uuid4
 import secrets
 from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask, User
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
@@ -175,7 +175,7 @@ class RegisterRequest(BaseModel):
 async def register_account(payload: RegisterRequest, response: Response):
     import re
     email = payload.email.strip().lower()
-    if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(422, "Enter a valid email address")
     async with SessionLocal() as session:
         existing = await session.scalar(select(User).where(User.email == email))
@@ -184,6 +184,9 @@ async def register_account(payload: RegisterRequest, response: Response):
         role = "owner" if settings.owner_email.strip().lower() == email else "member"
         user = User(id=str(uuid4()), email=email, password_hash=_password_hash(payload.password), role=role)
         session.add(user)
+        await session.flush()
+        if role == "owner":
+            await session.execute(update(Project).where(Project.owner_id.is_(None)).values(owner_id=user.id))
         await session.commit()
         _set_session(response, _session_token(user.id, user.role))
         return {"authenticated": True, "user": {"id": user.id, "email": user.email, "role": user.role}}
