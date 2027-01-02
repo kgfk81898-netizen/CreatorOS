@@ -256,6 +256,15 @@ async def create_gpu_job(payload: GpuJobRequest, request: Request):
         raise HTTPException(403, "Only the CreatorOS owner can submit GPU jobs")
     job = FreeGpuJob(id=str(uuid4()), prompt=payload.prompt.strip(), seconds=payload.seconds, status="queued")
     async with SessionLocal() as db:
+        # Keep only the five newest completed clips in the free database tier.
+        old_clips = list((await db.scalars(
+            select(FreeGpuJob).where(FreeGpuJob.status == "completed")
+            .order_by(FreeGpuJob.created_at.desc()).offset(5)
+        )).all())
+        for old in old_clips:
+            old.result_data = None
+            old.status = "expired"
+            old.error = "Video expired: free-mode retention keeps the five newest completed clips."
         db.add(job)
         await db.commit()
         await db.refresh(job)
