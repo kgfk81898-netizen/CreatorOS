@@ -5,6 +5,7 @@ services:
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn creatoros.free_app:app --host 0.0.0.0 --port $PORT
+    autoDeployTrigger: 'off'
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
