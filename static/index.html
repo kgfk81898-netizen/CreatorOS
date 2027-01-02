@@ -75,6 +75,8 @@
     @media(max-width:390px){.stats{grid-template-columns:1fr}.quick-grid{grid-template-columns:1fr}.hero-actions button{width:100%}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
 
+    /* Owner master-key controls are server administration only, never part of the customer UI. */
+    .top-actions #adminKey,.top-actions #unlockAI{display:none!important}
     /* CreatorOS cinematic studio redesign — clear hierarchy, warmer surfaces, mobile-first */
     :root{--bg:#090b10;--surface:#111722;--surface2:#182231;--line:#293548;--muted:#9aa8ba;--text:#f3f5fa;--violet:#a99aff;--cyan:#72ded5;--radius:22px}
     body{background:radial-gradient(ellipse at 82% -14%,#41305b 0,transparent 38%),radial-gradient(ellipse at 4% 70%,#12343a 0,transparent 34%),#090b10;font-family:Tahoma,"Noto Sans Arabic",system-ui,sans-serif;letter-spacing:0}
