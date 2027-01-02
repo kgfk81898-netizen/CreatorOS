@@ -1,9 +1,30 @@
-"""Free-first CreatorOS app entry point.
+"""Free-only CreatorOS app entry point.
 
 Run with: uvicorn creatoros.free_app:app
-This mounts the public free tools router on the main CreatorOS application.
+Paid provider routes and the generic MCP gateway are blocked in this deployment.
 """
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
 from creatoros.main import app
 from creatoros.free_tools_router import router as free_tools_router
+
+PAID_OR_UNRESTRICTED_PATHS = (
+    "/integrations/meshy/",
+    "/mcp/",
+)
+
+@app.middleware("http")
+async def enforce_free_only_mode(request: Request, call_next):
+    path = request.url.path
+    if any(path.startswith(prefix) for prefix in PAID_OR_UNRESTRICTED_PATHS):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "error": "This CreatorOS deployment is free-only.",
+                "detail": "Paid-provider and unrestricted MCP routes are disabled. Use the free tools and your own local ComfyUI/Ollama services.",
+            },
+        )
+    return await call_next(request)
 
 app.include_router(free_tools_router)
