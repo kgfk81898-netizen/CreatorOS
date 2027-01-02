@@ -49,6 +49,9 @@ async def free_tools_status():
              "status": "requires-local-server"},
             {"id": "ffmpeg", "name": "FFmpeg", "cost": 0,
              "status": "requires-worker-installation"},
+            {"id": "kaggle-wan22", "name": "Kaggle + Wan 2.2 TI2V-5B", "cost": 0,
+             "limits": "GPU quota and availability are controlled by Kaggle; notebook worker runs one queued job per session",
+             "status": "manual-notebook-worker"},
         ],
         "paid_providers": "Blocked by the free_app deployment middleware.",
     }
