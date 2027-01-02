@@ -1,4 +1,8 @@
 """HTTP routes for zero-cost tools; mounted by free_app.py."""
+import os
+from urllib.parse import urlparse
+
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -34,8 +38,43 @@ async def free_tools_status():
             {"id": "ffmpeg", "name": "FFmpeg", "cost": 0,
              "status": "requires-worker-installation"},
         ],
-        "paid_providers": "Not included in this free-tools surface.",
+        "paid_providers": "Blocked by the free_app deployment middleware.",
     }
+
+
+@router.get("/local-status")
+async def local_services_status():
+    """Probe only explicitly configured local service endpoints; never scans a network."""
+    results = {}
+    endpoints = {
+        "comfyui": os.getenv("CREATOROS_COMFYUI_BASE_URL", "").strip().rstrip("/"),
+        "ollama": os.getenv("CREATOROS_OLLAMA_BASE_URL", "").strip().rstrip("/"),
+    }
+    async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=2.0), follow_redirects=False) as client:
+        for name, base in endpoints.items():
+            if not base:
+                results[name] = {"configured": False, "connected": False, "message": "Endpoint not configured"}
+                continue
+            parsed = urlparse(base)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+                results[name] = {"configured": True, "connected": False, "message": "Invalid endpoint URL"}
+                continue
+            if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+                results[name] = {"configured": True, "connected": False, "message": "Remote endpoints must use HTTPS"}
+                continue
+            path = "/system_stats" if name == "comfyui" else "/api/tags"
+            headers = {}
+            if name == "comfyui" and os.getenv("CREATOROS_COMFYUI_API_TOKEN", "").strip():
+                headers["Authorization"] = "Bearer " + os.getenv("CREATOROS_COMFYUI_API_TOKEN", "").strip()
+            try:
+                response = await client.get(base + path, headers=headers)
+                results[name] = {"configured": True, "connected": response.is_success,
+                                 "http_status": response.status_code,
+                                 "message": "Connected" if response.is_success else "Service returned an error"}
+            except httpx.HTTPError:
+                results[name] = {"configured": True, "connected": False, "message": "Connection failed"}
+    return {"mode": "free-only", "services": results,
+            "note": "A connected ComfyUI server still needs compatible video models and a valid API-format workflow."}
 
 
 @router.post("/tts", status_code=202)
