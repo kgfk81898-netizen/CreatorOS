@@ -3,7 +3,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from uuid import uuid4
 import secrets
-from fastapi import FastAPI, HTTPException, Header, Request
+from fastapi import FastAPI, HTTPException, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
@@ -99,7 +99,7 @@ class AuthSessionRequest(BaseModel):
 
 
 @app.post("/auth/session")
-async def create_auth_session(payload: AuthSessionRequest, response):
+async def create_auth_session(payload: AuthSessionRequest, response: Response):
     """Exchange the owner API key for a short-lived HttpOnly browser session."""
     if not settings.api_key or settings.api_key == "change-me":
         raise HTTPException(503, "CreatorOS authentication is not configured")
@@ -122,7 +122,7 @@ async def auth_session_status(request: Request):
 
 
 @app.delete("/auth/session")
-async def delete_auth_session(response):
+async def delete_auth_session(response: Response):
     response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     return {"authenticated": False}
 
