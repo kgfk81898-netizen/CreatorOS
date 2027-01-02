@@ -84,3 +84,26 @@ def test_public_registration_is_closed_by_default(monkeypatch):
     client = TestClient(app, base_url="https://testserver")
     response = client.post("/auth/register", json={"email": "closed@example.com", "password": "correct-horse-battery-staple"})
     assert response.status_code == 403
+
+
+def test_regular_user_cannot_call_owner_only_ai_or_provider_routes(monkeypatch):
+    import asyncio
+    from uuid import uuid4
+    from creatoros.db import init_db
+
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "public_signup_enabled", True)
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    asyncio.run(init_db())
+    client = TestClient(app, base_url="https://testserver")
+    email = f"security-{uuid4().hex}@example.com"
+    registered = client.post("/auth/register", json={
+        "email": email, "password": "correct-horse-battery-staple"
+    })
+    assert registered.status_code == 201
+
+    assert client.get("/integrations").status_code == 200
+    assert client.get("/ai/models").status_code == 403
+    assert client.get("/ai/models/health").status_code == 403
+    assert client.post("/research/search", json={"query": "cinema tools"}).status_code == 403
+    assert client.post("/integrations/meshy/text-to-3d", json={"prompt": "test"}).status_code == 403
