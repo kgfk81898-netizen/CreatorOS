@@ -73,6 +73,9 @@ async def enforce_free_only_mode(request: Request, call_next):
                 status_code=403,
                 content={"error": "This integration is not available in free-only mode."},
             )
+    if path.startswith("/free-tools/gpu/worker/"):
+        # Worker endpoints authenticate with a dedicated revocable bearer token.
+        return await call_next(request)
     if path.startswith("/free-tools/") or path == "/free-tools":
         if main_module.settings.environment.lower() in {"production", "staging"}:
             supplied = request.headers.get("X-CreatorOS-Key", "")
