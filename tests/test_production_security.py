@@ -70,7 +70,7 @@ def test_account_registration_login_and_owner_scoping(monkeypatch):
         assert registered.status_code == 201
         assert registered.json()["user"]["role"] == "user"
         assert client.get("/auth/me").json()["email"] == "new-user@example.com"
-        created = client.post("/projects", json={"title": "Private project"})
+        created = client.post("/projects", json={"title": "Private project"}, headers={"origin": "https://testserver"})
         assert created.status_code == 201
         assert len(client.get("/projects").json()) >= 1
         client.delete("/auth/session")
