@@ -1063,7 +1063,8 @@ async def generate_shot(project_id: str, shot_id: str):
             from creatoros.minimax_provider import MiniMaxNotConfigured
             if isinstance(exc, MiniMaxNotConfigured):
                 raise HTTPException(503, str(exc))
-        except Exception as exc:
+            if isinstance(exc, ValueError):
+                raise HTTPException(422, str(exc))
             raise HTTPException(502, "Provider submission failed: " + str(exc)[:200])
         shot.status = "queued"
         await session.commit()
