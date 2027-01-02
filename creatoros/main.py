@@ -100,8 +100,13 @@ async def protect_private_api(request: Request, call_next):
     # Provider gateways, model administration and MCP tool execution can incur
     # costs or expose infrastructure capabilities. Keep them owner-only.
     owner_only_prefixes = ("/ai/", "/research/", "/mcp/")
-    owner_only_paths = {"/integrations/meshy/text-to-3d", "/integrations/comfy-router/models/submit"}
-    if not is_owner and (path.startswith(owner_only_prefixes) or path in owner_only_paths):
+    # Only the read-only integration catalogue and individual catalogue entries
+    # are available to signed-in users. Every provider operation/status/history
+    # endpoint remains owner-only until per-user quotas and billing are implemented.
+    public_integration_reads = {"/integrations"}
+    is_catalogue_detail = path.startswith("/integrations/") and path.count("/") == 2 and request.method == "GET"
+    is_provider_operation = path.startswith("/integrations/") and path not in public_integration_reads and not is_catalogue_detail
+    if not is_owner and (path.startswith(owner_only_prefixes) or is_provider_operation):
         return JSONResponse(status_code=403, content={"detail": "Owner privileges are required for this operation"})
 
     if effective_user_id and request.method not in {"GET", "HEAD", "OPTIONS"}:
