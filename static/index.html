@@ -328,7 +328,7 @@ function renderShot(shot){
       generate.addEventListener('click',async()=>{
         if(!window.confirm('سيتم إرسال هذه اللقطة إلى مزود الفيديو المتصل وقد تُخصم رسوم التوليد. هل تؤكد الإرسال؟'))return;
         generate.disabled=true;document.getElementById('detailMessage').textContent='جارٍ إرسال اللقطة إلى مزود الفيديو…';
-        try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/generate',{method:'POST'});await loadStoryboard();document.getElementById('detailMessage').textContent='تم إرسال مهمة الفيديو. معرّف المهمة: '+result.generation_id}
+        try{const result=await api('/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/generate',{method:'POST'});await loadStoryboard();document.getElementById('detailMessage').textContent='تم إرسال مهمة الفيديو. معرّف المهمة: '+(result.request_id||result.generation_id||'غير متاح')}
         catch(error){document.getElementById('detailMessage').textContent='فشل إرسال مهمة الفيديو: '+error.message;generate.disabled=false}
       });actions.append(generate);
     }

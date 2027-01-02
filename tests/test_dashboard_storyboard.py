@@ -119,3 +119,8 @@ def test_minimax_archive_endpoint_refreshes_and_validates_media_before_saving():
     assert "MiniMaxHailuoProvider().status(shot.provider_job_id)" in api_source
     assert "download_luma_video(url, destination, settings.media_max_bytes)" in api_source
     assert "probe_video(destination, settings.ffprobe_binary)" in api_source
+
+
+def test_storyboard_displays_provider_neutral_generation_request_id():
+    html = DASHBOARD.read_text(encoding="utf-8")
+    assert "result.request_id||result.generation_id" in html
