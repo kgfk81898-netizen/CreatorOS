@@ -86,9 +86,10 @@ async def protect_private_api(request: Request, call_next):
     user_id = _valid_session(request.cookies.get(SESSION_COOKIE, ""))
     if not owner_ok and not user_id:
         return JSONResponse(status_code=401, content={"detail": "Sign in to CreatorOS to continue"})
-    request.state.user_id = None if owner_ok else user_id
-    request.state.is_owner = bool(owner_ok)
-    if user_id and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    owner_session = user_id == "owner"
+    request.state.user_id = None if owner_ok or owner_session else user_id
+    request.state.is_owner = bool(owner_ok or owner_session)
+    if user_id and not owner_session and request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin", "")
         if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
@@ -127,6 +128,19 @@ class AccountRequest(BaseModel):
     email: str = Field(min_length=5, max_length=320)
     password: str = Field(min_length=10, max_length=128)
 
+class AuthSessionRequest(BaseModel):
+    api_key: str = Field(min_length=32, max_length=512)
+
+
+@app.post("/auth/session")
+async def create_owner_session(payload: AuthSessionRequest, response: Response):
+    if not settings.api_key or settings.api_key == "change-me":
+        raise HTTPException(503, "CreatorOS owner authentication is not configured")
+    if not secrets.compare_digest(payload.api_key, settings.api_key):
+        raise HTTPException(401, "Invalid owner credentials")
+    _set_session_cookie(response, "owner")
+    return {"authenticated": True, "role": "owner", "expires_in": SESSION_TTL_SECONDS}
+
 
 def _set_session_cookie(response: Response, subject: str) -> None:
     response.set_cookie(
@@ -139,7 +153,7 @@ def _set_session_cookie(response: Response, subject: str) -> None:
 async def register_account(payload: AccountRequest, response: Response):
     import re
     email = payload.email.strip().lower()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(422, "Enter a valid email address")
     if not settings.public_signup_enabled:
         raise HTTPException(403, "Public registration is not enabled yet")
@@ -167,6 +181,8 @@ async def login_account(payload: AccountRequest, response: Response):
 @app.get("/auth/session")
 async def auth_session_status(request: Request):
     subject = _valid_session(request.cookies.get(SESSION_COOKIE, ""))
+    if subject == "owner":
+        return {"authenticated": True, "role": "owner"}
     if subject:
         async with SessionLocal() as db:
             user = await db.get(User, subject)
