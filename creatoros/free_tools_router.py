@@ -113,7 +113,6 @@ async def comfyui_capabilities():
                 choices = [str(value) for value in spec[0]]
                 if choices:
                     model_choices[f"{node_name}.{field_name}"] = choices[:200]
-    names = [name.lower() for name in model_choices.values() for name in name]
     all_models = [model for choices in model_choices.values() for model in choices]
     lower_models = [model.lower() for model in all_models]
     video_families = {
