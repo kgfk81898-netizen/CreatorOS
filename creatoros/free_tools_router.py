@@ -1,5 +1,10 @@
 """HTTP routes for zero-cost tools; mounted by free_app.py."""
 import os
+import hashlib
+import secrets
+from datetime import timedelta
+from io import BytesIO
+from uuid import uuid4
 from urllib.parse import urlparse
 
 import httpx
