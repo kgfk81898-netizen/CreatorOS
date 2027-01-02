@@ -137,3 +137,37 @@ async function refreshGpuJobs() {
 }
 byId("gpuRefresh")?.addEventListener("click", refreshGpuJobs);
 refreshGpuJobs();
+
+
+async function refreshFreeAIProviders() {
+  const target = byId("freeAIProviders");
+  if (!target) return;
+  target.textContent = "جارٍ فحص إعدادات المزوّدين...";
+  try {
+    const data = await freeApi("/free-tools/ai/providers");
+    target.replaceChildren();
+    for (const provider of data.providers) {
+      const item = document.createElement("div"); item.className = "integration";
+      const title = document.createElement("b"); title.textContent = provider.id;
+      const state = document.createElement("small"); state.textContent = provider.configured ? "مُعدّ — جاهز للمحاولة" : "يحتاج بيانات اعتماد في إعدادات الخادم";
+      item.append(title, state); target.append(item);
+    }
+    const summary = document.createElement("small"); summary.textContent = "المزوّدون المضبوطون: " + data.ready_count + " من " + data.providers.length + ". لا تُعرض مفاتيح API."; target.append(summary);
+  } catch (error) { target.textContent = "تعذر الفحص: " + error.message; }
+}
+byId("freeAIRefresh")?.addEventListener("click", refreshFreeAIProviders);
+byId("freeAISubmit")?.addEventListener("click", async () => {
+  const prompt = byId("freeAIPrompt").value.trim();
+  const status = byId("freeAIStatus"), result = byId("freeAIResult");
+  result.hidden = true; result.textContent = "";
+  if (prompt.length < 2) { status.textContent = "اكتب طلباً أولاً."; return; }
+  status.textContent = "جارٍ الاتصال بالمزوّدين المجانيين بالتتابع...";
+  try {
+    const data = await freeApi("/free-tools/ai/chat", {method:"POST", body:JSON.stringify({prompt, system:"أنت مساعد إنتاج سينمائي داخل CreatorOS. أجب بالعربية الواضحة ما لم يطلب المستخدم لغة أخرى.", max_tokens:1600})});
+    result.hidden = false;
+    const answer = document.createElement("p"); answer.textContent = data.content;
+    const meta = document.createElement("small"); meta.textContent = "المزوّد: " + data.provider + " · النموذج: " + data.model + (data.fallback_attempts?.length ? " · محاولات فاشلة قبل النجاح: " + data.fallback_attempts.join(", ") : " · نجح من المحاولة الأولى");
+    result.replaceChildren(answer, meta);
+    status.textContent = "اكتمل الرد."; 
+  } catch (error) { status.textContent = "فشل جميع المزوّدين المضبوطين: " + error.message; }
+});
