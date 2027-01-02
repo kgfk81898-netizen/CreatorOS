@@ -1,7 +1,7 @@
 import pytest
 
 from creatoros.media_provider_selection import select_video_provider
-from creatoros.minimax_provider import MiniMaxVideoProvider
+from creatoros.minimax_provider import MiniMaxHailuoProvider
 
 
 def test_prefers_fal_when_server_credentials_are_configured():
@@ -41,15 +41,15 @@ def test_fal_requires_both_key_and_endpoint():
 
 
 def test_minimax_payload_validates_duration_and_resolution():
-    payload = MiniMaxVideoProvider.build_payload("A cinematic street scene", 6, "1080P")
+    payload = MiniMaxHailuoProvider.build_payload("A cinematic street scene", 6, "1080P")
     assert payload["model"] == "MiniMax-Hailuo-2.3"
     assert payload["resolution"] == "1080P"
     with pytest.raises(ValueError):
-        MiniMaxVideoProvider.build_payload("scene", 10, "1080P")
+        MiniMaxHailuoProvider.build_payload("scene", 10, "1080P")
     with pytest.raises(ValueError):
-        MiniMaxVideoProvider.build_payload("scene", 5)
+        MiniMaxHailuoProvider.build_payload("scene", 5)
 
 
 def test_minimax_payload_rejects_overlong_prompt():
     with pytest.raises(ValueError):
-        MiniMaxVideoProvider.build_payload("x" * 2001, 6)
+        MiniMaxHailuoProvider.build_payload("x" * 2001, 6)

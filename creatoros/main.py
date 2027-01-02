@@ -1021,12 +1021,12 @@ async def generate_shot(project_id: str, shot_id: str):
                 shot.provider_name = "fal"
                 provider_name = "fal"
             elif selection and selection.name == "minimax_hailuo_2_3":
-                from creatoros.minimax_provider import MiniMaxVideoProvider
-                payload = MiniMaxVideoProvider.build_payload(
+                from creatoros.minimax_provider import MiniMaxHailuoProvider
+                payload = MiniMaxHailuoProvider.build_payload(
                     prompt=prompt, duration_seconds=shot.duration_seconds,
                     resolution="768P",
                 )
-                job = await MiniMaxVideoProvider().submit(payload)
+                job = await MiniMaxHailuoProvider().submit(payload)
                 shot.provider_job_id = job["request_id"]
                 shot.provider_status_url = job["status_url"]
                 shot.provider_response_url = ""
@@ -1087,8 +1087,8 @@ async def get_shot_generation(project_id: str, shot_id: str):
         try:
             result = None
             if shot.provider_name == "minimax_hailuo_2_3":
-                from creatoros.minimax_provider import MiniMaxVideoProvider
-                status = await MiniMaxVideoProvider().status(shot.provider_job_id)
+                from creatoros.minimax_provider import MiniMaxHailuoProvider
+                status = await MiniMaxHailuoProvider().status(shot.provider_job_id)
                 state = str(status.get("status", "")).lower()
                 if state == "success" and status.get("download_url"):
                     shot.asset_url = status["download_url"]
