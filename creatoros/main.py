@@ -92,18 +92,28 @@ async def protect_private_api(request: Request, call_next):
             account = await db.get(User, user_id)
             if not account or not account.is_active:
                 return JSONResponse(status_code=401, content={"detail": "Account is inactive or no longer exists"})
-    request.state.user_id = None if owner_ok or owner_session else user_id
-    request.state.is_owner = bool(owner_ok or owner_session)
-    if user_id and not owner_session and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    is_owner = bool(owner_ok or owner_session)
+    effective_user_id = None if is_owner else user_id
+    request.state.user_id = effective_user_id
+    request.state.is_owner = is_owner
+
+    # Provider gateways, model administration and MCP tool execution can incur
+    # costs or expose infrastructure capabilities. Keep them owner-only.
+    owner_only_prefixes = ("/ai/", "/research/", "/mcp/")
+    owner_only_paths = {"/integrations/meshy/text-to-3d", "/integrations/comfy-router/models/submit"}
+    if not is_owner and (path.startswith(owner_only_prefixes) or path in owner_only_paths):
+        return JSONResponse(status_code=403, content={"detail": "Owner privileges are required for this operation"})
+
+    if effective_user_id and request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin", "")
         if not origin or origin.rstrip("/") != str(request.base_url).rstrip("/"):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
-    if user_id and path.startswith("/projects/"):
+    if effective_user_id and path.startswith("/projects/"):
         project_id = path.split("/")[2] if len(path.split("/")) > 2 else ""
         if project_id:
             async with SessionLocal() as db:
                 project = await db.get(Project, project_id)
-                if not project or project.owner_id != user_id:
+                if not project or project.owner_id != effective_user_id:
                     return JSONResponse(status_code=404, content={"detail": "Project not found"})
     return await call_next(request)
 
