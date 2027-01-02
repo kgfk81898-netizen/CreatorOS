@@ -90,3 +90,26 @@ def test_kaggle_gpu_worker_script_has_valid_python_syntax():
     from pathlib import Path
     worker = Path(__file__).resolve().parents[1] / "workers" / "kaggle_gpu_worker.py"
     compile(worker.read_text(encoding="utf-8"), str(worker), "exec")
+
+
+@pytest.mark.asyncio
+async def test_free_ai_provider_status_is_owner_only():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/free-tools/ai/providers")
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_free_ai_chat_is_owner_only():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/free-tools/ai/chat", json={"prompt": "Write a film logline"})
+    assert response.status_code == 403
+
+
+def test_free_ai_provider_status_never_exposes_credentials(monkeypatch):
+    from creatoros.free_ai import provider_status
+    monkeypatch.setenv("CREATOROS_GROQ_API_KEY", "test-secret-value")
+    providers = provider_status()
+    groq = next(item for item in providers if item["id"] == "groq")
+    assert groq["configured"] is True
+    assert "test-secret-value" not in str(providers)
