@@ -17,7 +17,7 @@ PAID_OR_UNRESTRICTED_PATHS = (
 @app.middleware("http")
 async def enforce_free_only_mode(request: Request, call_next):
     path = request.url.path
-    if any(path.startswith(prefix) for prefix in PAID_OR_UNRESTRICTED_PATHS):
+    if any(path.startswith(prefix) for prefix in PAID_OR_UNRESTRICTED_PATHS) or (path.startswith("/projects/") and path.endswith(PAID_SHOT_SUFFIXES)):
         return JSONResponse(
             status_code=403,
             content={
