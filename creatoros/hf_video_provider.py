@@ -35,6 +35,7 @@ def provider_status() -> dict[str, Any]:
         "name": "Hugging Face ZeroGPU · Wan 2.2",
         "configured": True,
         "space": configured_space(),
+        "token_configured": bool(os.getenv("CREATOROS_HF_TOKEN") or os.getenv("HF_TOKEN")),
         "cost": 0,
         "limits": "Public Space and ZeroGPU daily quota/queue apply; availability is not guaranteed.",
         "mode": "text-to-video",
@@ -81,9 +82,12 @@ def generate_video(prompt: str, *, width: int = 832, height: int = 512,
     if width != 832 or height != 512 or frames != 49 or steps != 20:
         # Keep the first proof-of-concept bounded and predictable.
         raise HuggingFaceVideoError("The first-video preset is fixed at 832×512, 49 frames and 20 steps.")
+    token = (os.getenv("CREATOROS_HF_TOKEN") or os.getenv("HF_TOKEN") or "").strip()
+    if not token:
+        raise HuggingFaceVideoError("A free Hugging Face access token is required for ZeroGPU. Configure CREATOROS_HF_TOKEN on the CreatorOS service.")
     try:
         from gradio_client import Client
-        client = Client(configured_space(), verbose=False)
+        client = Client(configured_space(), token=token, verbose=False)
         result = client.predict(
             prompt,
             None,       # no input image: text-to-video

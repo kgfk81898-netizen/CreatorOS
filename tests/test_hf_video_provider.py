@@ -12,6 +12,7 @@ def test_provider_status_is_free_and_explicit_about_quota(monkeypatch):
     status = provider_status()
     assert status["cost"] == 0
     assert status["space"] == "OpenKing/wan2-video-generation"
+    assert status["token_configured"] is False
     assert "quota" in status["limits"].lower()
 
 
@@ -24,6 +25,14 @@ def test_space_identifier_rejects_arbitrary_urls(monkeypatch):
     monkeypatch.setenv("CREATOROS_HF_VIDEO_SPACE", "https://attacker.example")
     with pytest.raises(HuggingFaceVideoError, match="identifier"):
         configured_space()
+
+
+def test_video_generation_requires_hugging_face_token(monkeypatch):
+    monkeypatch.delenv("CREATOROS_HF_TOKEN", raising=False)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    from creatoros.hf_video_provider import generate_video
+    with pytest.raises(HuggingFaceVideoError, match="access token"):
+        generate_video("A cinematic rainy street in Ottawa at night")
 
 
 def test_video_generation_rejects_invalid_prompt():

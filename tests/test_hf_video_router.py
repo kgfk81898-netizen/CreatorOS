@@ -25,8 +25,9 @@ def test_hf_video_provider_generates_and_validates_mp4(monkeypatch, tmp_path):
     video_path.write_bytes(expected)
 
     class FakeClient:
-        def __init__(self, space, verbose=False):
+        def __init__(self, space, token=None, verbose=False):
             assert space == "OpenKing/wan2-video-generation"
+            assert token == "hf_test_token"
 
         def predict(self, *args, **kwargs):
             assert args[0] == "A cinematic rainy street in Ottawa at night"
@@ -35,6 +36,7 @@ def test_hf_video_provider_generates_and_validates_mp4(monkeypatch, tmp_path):
             assert kwargs["api_name"] == "/generate_video"
             return (str(video_path), "Video generated successfully")
 
+    monkeypatch.setenv("CREATOROS_HF_TOKEN", "hf_test_token")
     monkeypatch.setitem(sys.modules, "gradio_client", types.SimpleNamespace(Client=FakeClient))
     assert hf_video_provider.generate_video("A cinematic rainy street in Ottawa at night") == expected
 
@@ -52,6 +54,7 @@ def test_hf_video_provider_rejects_non_mp4_result(monkeypatch, tmp_path):
         def predict(self, *args, **kwargs):
             return (str(bad_path), "done")
 
+    monkeypatch.setenv("CREATOROS_HF_TOKEN", "hf_test_token")
     monkeypatch.setitem(sys.modules, "gradio_client", types.SimpleNamespace(Client=FakeClient))
     with pytest.raises(hf_video_provider.HuggingFaceVideoError, match="valid MP4"):
         hf_video_provider.generate_video("A cinematic rainy street in Ottawa at night")
