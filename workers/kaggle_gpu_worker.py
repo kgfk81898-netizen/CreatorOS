@@ -25,6 +25,7 @@ ROOT = Path(os.environ.get("CREATOROS_WORKER_ROOT", "/kaggle/working"))
 COMFY_DIR = ROOT / "ComfyUI"
 MODEL_DIR = COMFY_DIR / "models"
 API = COMFY_DIR / "main.py"
+ROOT.mkdir(parents=True, exist_ok=True)
 COMFY_URL = "http://127.0.0.1:8188"
 SESSION = requests.Session()
 SESSION.headers.update({"Authorization": f"Bearer {TOKEN}"})
