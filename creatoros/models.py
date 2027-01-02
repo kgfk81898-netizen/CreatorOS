@@ -24,6 +24,16 @@ class TaskStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
 
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -33,6 +43,7 @@ class Project(Base):
     visual_style: Mapped[str] = mapped_column(String(80), default="cinematic_3d")
     brief: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(24), default=ProjectStatus.DRAFT.value)
+    owner_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     tasks: Mapped[list["ProductionTask"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 

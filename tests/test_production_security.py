@@ -56,3 +56,54 @@ def test_browser_session_login_and_logout(monkeypatch):
     assert client.get('/agents').status_code == 200
     assert client.delete('/auth/session').status_code == 200
     assert client.get('/agents').status_code == 401
+
+
+
+def test_user_registration_login_and_project_isolation(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    monkeypatch.setattr(settings, "owner_email", "")
+    owner = TestClient(app, base_url="https://testserver")
+    registered = owner.post("/auth/register", json={
+        "email": "member-one@example.com",
+        "password": "long-password-123",
+    })
+    assert registered.status_code == 201
+    assert registered.json()["user"]["role"] == "member"
+    created = owner.post("/projects", json={
+        "title": "Private film", "brief": "A private project",
+        "format": "feature_film", "target_minutes": 90,
+        "visual_style": "cinematic_3d",
+    })
+    assert created.status_code == 201
+    project_id = created.json()["project"]["id"]
+    assert owner.get("/projects").json()[0]["id"] == project_id
+
+    other = TestClient(app, base_url="https://testserver")
+    second = other.post("/auth/register", json={
+        "email": "member-two@example.com",
+        "password": "another-long-password-123",
+    })
+    assert second.status_code == 201
+    assert other.get("/projects").json() == []
+    assert other.get(f"/projects/{project_id}").status_code == 404
+
+    login = TestClient(app, base_url="https://testserver")
+    signed_in = login.post("/auth/session", json={
+        "email": "member-one@example.com",
+        "password": "long-password-123",
+    })
+    assert signed_in.status_code == 200
+    assert login.get(f"/projects/{project_id}").status_code == 200
+
+
+def test_owner_email_receives_owner_role_and_claims_legacy_projects(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    monkeypatch.setattr(settings, "owner_email", "owner@example.com")
+    client = TestClient(app, base_url="https://testserver")
+    result = client.post("/auth/register", json={
+        "email": "owner@example.com", "password": "owner-password-123",
+    })
+    assert result.status_code == 201
+    assert result.json()["user"]["role"] == "owner"
