@@ -1,6 +1,7 @@
+import asyncio
 from sqlalchemy import select
 from creatoros.agents import AGENTS
-from creatoros.models import ProductionTask, TaskStatus
+from creatoros.models import ProductionTask, Project, TaskStatus
 from creatoros.providers import MockProvider
 from creatoros.workflow import refresh_ready_tasks
 
@@ -34,25 +35,34 @@ class WorkflowRunner:
         try:
             # Pass prior production artifacts to the next specialist. This is the
             # shared project memory that was missing from the original runner.
+            # Give each specialist the actual project brief and only its direct,
+            # approved dependencies. Avoid arbitrary "last N tasks" context that
+            # can omit the critical upstream artifact or leak unrelated drafts.
+            project = await session.get(Project, task.project_id)
+            project_context = {
+                **(task.input_data or {}),
+                "project_title": project.title if project else (task.input_data or {}).get("project_title", ""),
+                "project_brief": project.brief if project else "",
+                "project_format": project.format if project else "",
+                "target_minutes": project.target_minutes if project else None,
+                "visual_style": project.visual_style if project else "",
+            }
+            dependency_ids = list(task.depends_on or [])
             prior_tasks = list((await session.scalars(
-                select(ProductionTask)
-                .where(
+                select(ProductionTask).where(
                     ProductionTask.project_id == task.project_id,
-                    ProductionTask.id != task.id,
-                    ProductionTask.output_data.is_not(None),
+                    ProductionTask.id.in_(dependency_ids),
+                    ProductionTask.status == TaskStatus.COMPLETED.value,
                 )
-                .order_by(ProductionTask.updated_at)
-            )).all())
+            )).all()) if dependency_ids else []
             upstream = []
-            for item in prior_tasks[-8:]:
+            for item in prior_tasks:
                 if item.output_data:
                     upstream.append({
                         "stage": item.key,
                         "agent": item.agent_role,
-                        "status": item.status,
                         "output": item.output_data,
                     })
-            project_context = task.input_data or {}
             prompt = (
                 f"Agent role: {role.title} ({role.key}).\n"
                 f"Responsibility: {role.responsibility}.\n"
@@ -102,3 +112,54 @@ class WorkflowRunner:
                 ProductionTask.status == TaskStatus.READY.value,
             ).order_by(ProductionTask.updated_at)
         )
+
+
+async def run_ready_batch(session_factory, project_id: str, *, max_parallel: int = 3, limit: int = 12):
+    """Run the currently-ready specialist tasks concurrently in isolated DB sessions.
+
+    Only the dependency graph can unlock the next wave. Outputs remain in REVIEW;
+    this coordinator never approves creative work or launches billable media jobs.
+    """
+    if not 1 <= max_parallel <= 6:
+        raise ValueError("max_parallel must be between 1 and 6")
+    if not 1 <= limit <= 30:
+        raise ValueError("limit must be between 1 and 30")
+    async with session_factory() as session:
+        tasks = list((await session.scalars(
+            select(ProductionTask)
+            .where(
+                ProductionTask.project_id == project_id,
+                ProductionTask.status == TaskStatus.READY.value,
+            )
+            .order_by(ProductionTask.updated_at, ProductionTask.key)
+            .limit(limit)
+        )).all())
+        task_ids = [task.id for task in tasks]
+    semaphore = asyncio.Semaphore(max_parallel)
+
+    async def execute(task_id: str):
+        async with semaphore:
+            async with session_factory() as session:
+                task = await session.get(ProductionTask, task_id)
+                if not task or task.status != TaskStatus.READY.value:
+                    return {"task_id": task_id, "status": "skipped"}
+                await runner.run_one(session, task)
+                await session.commit()
+                return {
+                    "task_id": task.id,
+                    "key": task.key,
+                    "agent_role": task.agent_role,
+                    "status": task.status,
+                    "attempts": task.attempts,
+                    "error": task.error,
+                }
+
+    results = await asyncio.gather(*(execute(task_id) for task_id in task_ids))
+    return {
+        "project_id": project_id,
+        "dispatched": len(task_ids),
+        "completed_wave": sum(1 for item in results if item.get("status") == TaskStatus.REVIEW.value),
+        "results": results,
+        "human_review_required": True,
+        "next_step": "Approve the reviewed deliverables to unlock the next dependency wave.",
+    }

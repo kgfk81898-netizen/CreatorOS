@@ -9,7 +9,7 @@ from sqlalchemy import select
 from creatoros.db import SessionLocal, init_db
 from creatoros.models import Project, ProductionTask, User, ProductionWorkspace, ProductionWorkspaceRevision
 from creatoros.models_media import Scene, Shot, Character, ReferenceAsset, Location, Prop
-from creatoros.runner import WorkflowRunner
+from creatoros.runner import WorkflowRunner, run_ready_batch
 from creatoros.workflow import create_feature_pipeline
 from creatoros.config import settings
 from creatoros.integrations import list_integrations, get_integration
@@ -834,6 +834,19 @@ async def approve_task(project_id: str, task_id: str):
         except ValueError as exc:
             raise HTTPException(409, str(exc))
         return task_json(task)
+
+@app.post("/projects/{project_id}/run-ready")
+async def run_ready_wave(project_id: str, max_parallel: int = 3, limit: int = 12):
+    """Coordinate all currently-unblocked specialist departments as one production wave."""
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+    try:
+        return await run_ready_batch(SessionLocal, project_id, max_parallel=max_parallel, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
 
 @app.post("/projects/{project_id}/run-next")
 async def run_next(project_id: str):
