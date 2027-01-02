@@ -1,5 +1,5 @@
 import pytest
-from creatoros.luma_provider import build_ray32_payload
+from creatoros.luma_provider import build_ray32_payload, _validated_generation_id
 
 def test_ray32_multikeyframe_payload_uses_documented_parallel_arrays():
     payload = build_ray32_payload("A slow dolly toward the character", 5,
@@ -36,3 +36,9 @@ def test_ray32_rejects_unsupported_duration_and_non_https_reference():
         build_ray32_payload("test", 6)
     with pytest.raises(ValueError, match="HTTPS"):
         build_ray32_payload("test", 5, keyframe_uris=["http://example.com/a.png"], keyframe_indexes=[0])
+
+
+def test_luma_generation_id_must_be_a_uuid():
+    assert _validated_generation_id("D290F1EE-6C54-4B01-90E6-D701748F0851") == "d290f1ee-6c54-4b01-90e6-d701748f0851"
+    with pytest.raises(ValueError, match="valid UUID"):
+        _validated_generation_id("https://attacker.example/path")
