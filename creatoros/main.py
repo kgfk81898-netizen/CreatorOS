@@ -1286,6 +1286,25 @@ async def assemble_project_picture_cut(project_id: str):
             raise HTTPException(502, "Picture assembly failed: " + str(exc)[:300])
 
 
+@app.get("/projects/{project_id}/review-cut")
+async def download_project_review_cut(project_id: str):
+    """Serve the assembled project MP4 from the project's own media directory."""
+    from pathlib import Path
+    from creatoros.media_pipeline import MediaIngestError
+    async with SessionLocal() as session:
+        project = await session.get(Project, project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        root = Path(settings.media_storage_dir).resolve()
+        project_dir = (root / project_id).resolve()
+        if not project_dir.is_relative_to(root):
+            raise HTTPException(400, "Invalid project media directory")
+        path = project_dir / "review-cut.mp4"
+        if not path.is_file():
+            raise HTTPException(409, "Create the picture review cut first")
+        return FileResponse(path, media_type="video/mp4", filename=f"creatoros-{project_id}-review-cut.mp4")
+
+
 class AudioTrackInput(BaseModel):
     file: str = Field(min_length=1, max_length=500)
     offset_ms: int = Field(default=0, ge=0, le=86400000)
