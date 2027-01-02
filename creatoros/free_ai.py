@@ -52,6 +52,13 @@ def configured_providers() -> list[Provider]:
             _env("CREATOROS_GROQ_MODEL", "openai/gpt-oss-120b"),
             {},
         ),
+        "cohere": Provider(
+            "cohere",
+            "https://api.cohere.ai/compatibility/v1",
+            _env("CREATOROS_COHERE_API_KEY"),
+            _env("CREATOROS_COHERE_MODEL", "command-a-plus-05-2026"),
+            {},
+        ),
         "openrouter": Provider(
             "openrouter",
             "https://openrouter.ai/api/v1",
@@ -78,12 +85,13 @@ def provider_status() -> list[dict[str, Any]]:
         "cloudflare": "Cloudflare Workers AI · 10,000 neurons/day on Workers Free",
         "gemini": "Google Gemini API · free-tier model quotas vary by account and model",
         "groq": "Groq Cloud · free-plan model-specific rate limits",
+        "cohere": "Cohere Trial API · 1,000 calls/month; Chat endpoint 20 RPM",
         "openrouter": "OpenRouter Free Models Router · free models only; availability and quotas vary",
     }
     return [
         {"id": provider_id, "name": descriptions[provider_id], "configured": provider_id in configured,
          "status": "ready" if provider_id in configured else "needs_credentials"}
-        for provider_id in ("cloudflare", "gemini", "groq", "openrouter")
+        for provider_id in ("cloudflare", "gemini", "groq", "cohere", "openrouter")
     ]
 
 
