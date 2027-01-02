@@ -98,6 +98,40 @@ byId("gpuSubmit")?.addEventListener("click", async () => {
   } catch (error) { gpuStatus.textContent = "تعذر إنشاء المهمة: " + error.message; }
 });
 
+byId("hfVideoSubmit")?.addEventListener("click", async () => {
+  const prompt = byId("gpuPrompt").value.trim();
+  const status = byId("hfVideoStatus");
+  if (prompt.length < 12) { status.textContent = "اكتب وصفاً من 12 حرفاً على الأقل."; return; }
+  const button = byId("hfVideoSubmit");
+  button.disabled = true;
+  status.textContent = "أُرسلت المهمة إلى Hugging Face ZeroGPU. جارٍ انتظار التوليد...";
+  try {
+    const job = await freeApi("/free-tools/hf-video/generate", {method:"POST", body:JSON.stringify({prompt})});
+    byId("gpuPrompt").value = "";
+    let latest = job;
+    for (let i = 0; i < 72; i++) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      latest = await freeApi("/free-tools/hf-video/jobs/" + encodeURIComponent(job.id));
+      if (["completed", "failed", "expired"].includes(latest.status)) break;
+      status.textContent = latest.status === "running"
+        ? "يتم توليد الفيديو الآن على GPU سحابي مجاني..."
+        : "المهمة في قائمة انتظار ZeroGPU...";
+    }
+    if (latest.status === "completed") {
+      status.textContent = "نجح التوليد وحُفظ الفيديو داخل CreatorOS.";
+    } else if (latest.status === "failed") {
+      status.textContent = "فشل التوليد: " + (latest.error || "حاول مرة أخرى لاحقاً.");
+    } else {
+      status.textContent = "المهمة ما زالت قيد المعالجة. استخدم «تحديث المهام» لمتابعتها.";
+    }
+    await refreshGpuJobs();
+  } catch (error) {
+    status.textContent = "تعذر إرسال الفيديو: " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 byId("gpuTokenCreate")?.addEventListener("click", async () => {
   const status = byId("gpuTokenStatus"), field = byId("gpuTokenValue");
   if (!confirm("إنشاء رمز جديد سيُلغي أي رمز سابق لعامل Kaggle. هل تريد المتابعة؟")) return;
@@ -127,6 +161,13 @@ async function refreshGpuJobs() {
       item.append(title, prompt, meta);
       if (job.error) { const error=document.createElement("small"); error.textContent=job.error; item.append(error); }
       if (job.video_url) {
+        const video = document.createElement("video");
+        video.controls = true;
+        video.preload = "metadata";
+        video.src = job.video_url;
+        video.style.width = "100%";
+        video.style.maxHeight = "320px";
+        item.append(video);
         const link=document.createElement("a"); link.href=job.video_url; link.textContent="تنزيل الفيديو MP4"; link.download="creatoros-"+job.id+".mp4"; item.append(link);
       }
       target.append(item);
