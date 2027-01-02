@@ -144,7 +144,7 @@
     </div>
   </aside>
   <main>
-    <div class="topbar"><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="crumb">CREATOROS <span style="color:#526078">/</span> <b id="crumbName">الرئيسية</b></div></div><div class="top-actions"><input id="adminKey" type="password" autocomplete="off" placeholder="مفتاح إدارة CreatorOS" aria-label="مفتاح إدارة CreatorOS" style="width:min(240px,38vw);background:#101520;border:1px solid #263246;border-radius:10px;padding:10px;color:#edf2fb"><button class="secondary" type="button" id="unlockAI">فتح مساحة العمل</button><button class="icon-btn" id="refreshBtn" title="تحديث البيانات" aria-label="تحديث البيانات">↻</button><button class="primary" id="newProjectTop">＋ مشروع جديد</button></div></div>
+    <div class="topbar"><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="crumb">CREATOROS <span style="color:#526078">/</span> <b id="crumbName">الرئيسية</b></div></div><div class="top-actions"><input id="adminKey" type="password" autocomplete="off" placeholder="مفتاح إدارة CreatorOS" aria-label="مفتاح إدارة CreatorOS" style="width:min(240px,38vw);background:#101520;border:1px solid #263246;border-radius:10px;padding:10px;color:#edf2fb"><button class="secondary" type="button" id="unlockAI">فتح مساحة العمل</button><button class="secondary" type="button" id="accountBtn">حساب المستخدم</button><button class="icon-btn" id="refreshBtn" title="تحديث البيانات" aria-label="تحديث البيانات">↻</button><button class="primary" id="newProjectTop">＋ مشروع جديد</button></div></div>
 
     <section class="page active" id="page-overview">
       <div class="hero"><div class="hero-content"><div class="eyebrow">استوديو صناعة الأفلام</div><h1>من الفكرة<br><em>إلى الشاشة.</em></h1><p class="lead">كل مشاريعك ومراحلها الإبداعية في مكان واحد. اعرف ما اكتمل، وما ينتظرك، وما الخطوة التالية.</p><div class="hero-actions"><button class="primary" id="startProject">＋ ابدأ مشروعاً</button><button class="secondary" id="exploreTools">استكشف الأدوات</button></div></div><div class="hero-meta">Imagine · Build · Direct · Deliver</div></div>
@@ -255,9 +255,30 @@
     </section>
   </main>
 </div>
+<div id="accountDialog" hidden style="position:fixed;inset:0;z-index:1000;background:#05070bdc;display:grid;place-items:center;padding:20px">
+  <section class="panel" style="width:min(440px,100%);box-shadow:0 25px 90px #0009">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2 id="accountTitle">تسجيل الدخول</h2><button class="secondary" type="button" id="closeAccount">إغلاق</button></div>
+    <p class="panel-sub">ادخل إلى مساحة إنتاجك. لا تحتاج إلى مفتاح إدارة.</p>
+    <form id="accountForm" style="display:grid;gap:13px">
+      <label class="field">البريد الإلكتروني<input id="accountEmail" type="email" autocomplete="email" required maxlength="320"></label>
+      <label class="field">كلمة المرور<input id="accountPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="128"></label>
+      <button class="primary" type="submit" id="accountSubmit">تسجيل الدخول</button>
+    </form>
+    <button class="secondary" type="button" id="toggleAccountMode" style="margin-top:12px;width:100%">إنشاء حساب جديد</button>
+    <p id="accountMessage" role="status" aria-live="polite"></p>
+  </section>
+</div>
 <script>
 const state={projects:[],agents:[],integrations:[],activeProject:null,activeTasks:[],scenes:[],shots:[],characters:[],adminKey:"",copilotConversation:[],copilotDeliverables:{}};
 async function api(path,options={},authRetried=false){const headers={'Content-Type':'application/json'};if(state.adminKey)headers['X-CreatorOS-Key']=state.adminKey;let response=await fetch(path,{credentials:'same-origin',...options,headers:{...headers,...(options.headers||{})}});if(response.status===401&&!authRetried&&!path.startsWith('/auth/')){const key=(document.getElementById('adminKey')?.value||'').trim()||window.prompt('تسجيل دخول CreatorOS: أدخل مفتاح الإدارة الذي حفظته لديك');if(key){const login=await fetch('/auth/session',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key})});if(login.ok){const input=document.getElementById('adminKey');if(input){input.value='';input.placeholder='جلسة الإدارة نشطة'}const status=document.getElementById('apiStatus');if(status)status.textContent='تم تسجيل الدخول — جلسة آمنة نشطة';return api(path,options,true)}let detail='مفتاح الإدارة غير صحيح';try{const data=await login.json();detail=data.detail||detail}catch{}throw new Error(detail)}throw new Error('تعذر تسجيل الدخول إلى CreatorOS. تحقق من مفتاح الإدارة.')}if(!response.ok){let detail='Request failed ('+response.status+')';try{const data=await response.json();detail=data.detail||detail}catch{}throw new Error(detail)}return response.json()}
+let accountMode="login";
+function showAccount(){document.getElementById("accountDialog").hidden=false;document.getElementById("accountDialog").style.display="grid"}
+function hideAccount(){document.getElementById("accountDialog").hidden=true;document.getElementById("accountDialog").style.display="none"}
+function setAccountMode(mode){accountMode=mode;document.getElementById("accountTitle").textContent=mode==="login"?"تسجيل الدخول":"إنشاء حساب";document.getElementById("accountSubmit").textContent=mode==="login"?"تسجيل الدخول":"إنشاء حساب";document.getElementById("toggleAccountMode").textContent=mode==="login"?"إنشاء حساب جديد":"لديك حساب؟ تسجيل الدخول";document.getElementById("accountPassword").autocomplete=mode==="login"?"current-password":"new-password"}
+document.getElementById("accountBtn").onclick=showAccount;
+document.getElementById("closeAccount").onclick=hideAccount;
+document.getElementById("toggleAccountMode").onclick=()=>setAccountMode(accountMode==="login"?"register":"login");
+document.getElementById("accountForm").addEventListener("submit",async event=>{event.preventDefault();const button=document.getElementById("accountSubmit"),message=document.getElementById("accountMessage");button.disabled=true;message.textContent="جارٍ التحقق…";try{const endpoint=accountMode==="login"?"/auth/login":"/auth/register";const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:document.getElementById("accountEmail").value.trim(),password:document.getElementById("accountPassword").value})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"تعذر إكمال العملية");state.adminKey="";message.textContent="مرحباً "+data.user.email;hideAccount();await load();await loadAIModels()}catch(error){message.textContent=error.message}finally{button.disabled=false}});
 function page(name){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===name));document.getElementById('crumbName').textContent=({overview:'الرئيسية',projects:'Productions',integrations:'Tool Library',create:'New production',detail:'Production control room'})[name]||name;document.getElementById('sidebar').classList.remove('open');window.scrollTo({top:0,behavior:'smooth'});if(name==='create')setTimeout(()=>document.getElementById('title').focus(),80)}
 function goCreate(){page('create')}
 function statusClass(value){return ['running','completed','failed'].includes(String(value).toLowerCase())?String(value).toLowerCase():''}
