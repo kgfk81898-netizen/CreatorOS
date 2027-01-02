@@ -34,3 +34,36 @@ TTS.ai's anonymous quota is provider-enforced and per source IP; a shared server
 The local-status endpoint probes the URLs configured on the **CreatorOS backend host**. If CreatorOS is running on Render, `localhost` refers to the Render container, not the user's phone or home PC. To use ComfyUI/Ollama from a separate computer, run CreatorOS and the worker on the same machine, or configure a secure HTTPS endpoint reachable from the backend. Do not expose an unauthenticated ComfyUI instance to the public internet.
 
 The dashboard currently provides real TTS submission/polling, Poly Haven catalogue search, and local-service diagnostics. It does not yet provide a ready-made Wan/LTX video workflow, media archival, or an end-to-end video render button. A successful ComfyUI health check alone does not prove that a compatible video model/workflow is installed.
+
+
+## Free Kaggle GPU worker (Wan 2.2 TI2V-5B)
+
+CreatorOS now includes a **batch worker** that uses Kaggle's free notebook GPU quota without exposing a public tunnel or keeping a server running.
+
+### Flow
+1. The owner creates a short text-to-video job in Integrations → Free tools.
+2. The owner creates a dedicated, revocable worker token. The token is shown once.
+3. Add that token to Kaggle Notebook Secrets as `CREATOROS_GPU_WORKER_TOKEN`.
+4. Open `notebooks/CreatorOS_Kaggle_Free_GPU_Worker.ipynb`, select GPU T4 x1 (P100 fallback) and enable Internet, then run the cells.
+5. The worker claims one job, downloads ComfyUI and the public Wan 2.2 model weights, renders a short clip, and uploads the MP4 to CreatorOS.
+6. Refresh the GPU jobs list and download the MP4.
+
+### Model and resource constraints
+- Model: Wan 2.2 TI2V-5B, using the official ComfyUI model pack (diffusion model, UMT5 FP8 text encoder and Wan 2.2 VAE).
+- First run downloads roughly 17 GB of weights. Subsequent sessions may need the downloads again unless the owner persists the files as a Kaggle Dataset and attaches it.
+- Initial output: 832×480, 49 frames at 24 fps (about 2 seconds), 12 sampling steps. This is a first-render proof, not a feature-film or 1080p render.
+- The worker runs one queued job and exits. It is not a 24/7 endpoint. Kaggle controls GPU availability, queueing, session duration and weekly quotas.
+- CreatorOS stores completed MP4 files in PostgreSQL as binary data. Uploads are capped at 35 MiB per job.
+- The notebook needs Kaggle Internet enabled to download ComfyUI and model weights. The model files are publicly downloadable; no paid API or paid GPU is used.
+
+### Security
+- Worker tokens are stored only as SHA-256 hashes in CreatorOS and can be revoked by issuing a replacement token.
+- The raw token is returned once to the signed-in owner; never paste it into chat, GitHub, or notebook source cells.
+- Worker endpoints require the dedicated bearer token. Job creation, listing and downloads are owner-only.
+- The worker makes outbound requests only; it does not create a public tunnel or expose ComfyUI.
+
+### Troubleshooting
+- If Kaggle shows no GPU option, verify the Kaggle account and remaining GPU quota.
+- If the worker says no queued jobs, submit a job in CreatorOS before rerunning the last notebook cell.
+- If the model download or ComfyUI node validation fails, the job is marked failed with an error message in CreatorOS.
+- Stop the Kaggle session after the worker exits to avoid consuming quota while idle.

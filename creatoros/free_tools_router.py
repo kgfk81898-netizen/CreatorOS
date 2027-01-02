@@ -1,12 +1,23 @@
 """HTTP routes for zero-cost tools; mounted by free_app.py."""
 import os
+import hashlib
+import secrets
+from datetime import timedelta
+from io import BytesIO
+from uuid import uuid4
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from datetime import datetime, timezone
+from sqlalchemy import DateTime, Integer, LargeBinary, String, Text, select, update
+from sqlalchemy.orm import Mapped, mapped_column
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from creatoros.config import settings
+from creatoros.db import SessionLocal
+from creatoros.models import Base
 
 from creatoros.free_tools import (
     FreeToolError, submit_free_tts, get_free_tts_result, search_polyhaven_assets,
@@ -39,6 +50,9 @@ async def free_tools_status():
              "status": "requires-local-server"},
             {"id": "ffmpeg", "name": "FFmpeg", "cost": 0,
              "status": "requires-worker-installation"},
+            {"id": "kaggle-wan22", "name": "Kaggle + Wan 2.2 TI2V-5B", "cost": 0,
+             "limits": "GPU quota and availability are controlled by Kaggle; notebook worker runs one queued job per session",
+             "status": "manual-notebook-worker"},
         ],
         "paid_providers": "Blocked by the free_app deployment middleware.",
     }
@@ -156,3 +170,187 @@ async def free_polyhaven_assets(asset_type: str = "all", categories: str | None 
         return await search_polyhaven_assets(asset_type, categories)
     except FreeToolError as exc:
         raise HTTPException(502, str(exc))
+
+
+# The table is registered before the app lifespan calls Base.metadata.create_all().
+def _utcnow():
+    return datetime.now(timezone.utc)
+
+
+class FreeGpuJob(Base):
+    __tablename__ = "free_gpu_jobs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    prompt: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    seconds: Mapped[int] = mapped_column(Integer, default=2)
+    worker_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class GpuWorkerCredential(Base):
+    __tablename__ = "free_gpu_worker_credentials"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class GpuJobRequest(BaseModel):
+    prompt: str = Field(min_length=12, max_length=1200)
+    seconds: int = Field(default=2, ge=1, le=2)
+
+
+def _gpu_job_json(job):
+    return {
+        "id": job.id, "prompt": job.prompt, "status": job.status,
+        "seconds": job.seconds, "error": job.error,
+        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "video_url": f"/free-tools/gpu/jobs/{job.id}/video" if job.status == "completed" else None,
+    }
+
+
+def _owner_for_worker_token(request: Request) -> bool:
+    supplied = request.headers.get("X-CreatorOS-Key", "")
+    key = settings.api_key
+    key_ok = bool(key and key != "change-me" and supplied and secrets.compare_digest(supplied, key))
+    from creatoros.main import SESSION_COOKIE, _valid_session
+    return key_ok or _valid_session(request.cookies.get(SESSION_COOKIE, "")) == "owner"
+
+
+async def _check_gpu_worker(request: Request) -> str:
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(401, "GPU worker token is required")
+    raw = auth[7:].strip()
+    if len(raw) < 32 or len(raw) > 256:
+        raise HTTPException(401, "Invalid GPU worker token")
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    async with SessionLocal() as db:
+        credential = await db.scalar(select(GpuWorkerCredential).where(
+            GpuWorkerCredential.token_hash == digest, GpuWorkerCredential.active.is_(True)
+        ))
+        if not credential:
+            raise HTTPException(401, "Invalid or revoked GPU worker token")
+        return credential.id
+
+
+@router.post("/gpu/worker-token")
+async def issue_gpu_worker_token(request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can issue a GPU worker token")
+    token = secrets.token_urlsafe(40)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    async with SessionLocal() as db:
+        await db.execute(update(GpuWorkerCredential).where(GpuWorkerCredential.active.is_(True)).values(active=False))
+        db.add(GpuWorkerCredential(id=str(uuid4()), token_hash=digest, active=True))
+        await db.commit()
+    return {"token": token, "warning": "Shown once. Add it to Kaggle Secrets as CREATOROS_GPU_WORKER_TOKEN. Issuing a new token revokes the previous one."}
+
+
+@router.post("/gpu/jobs", status_code=202)
+async def create_gpu_job(payload: GpuJobRequest, request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can submit GPU jobs")
+    job = FreeGpuJob(id=str(uuid4()), prompt=payload.prompt.strip(), seconds=payload.seconds, status="queued")
+    async with SessionLocal() as db:
+        # Keep only the five newest completed clips in the free database tier.
+        old_clips = list((await db.scalars(
+            select(FreeGpuJob).where(FreeGpuJob.status == "completed")
+            .order_by(FreeGpuJob.created_at.desc()).offset(5)
+        )).all())
+        for old in old_clips:
+            old.result_data = None
+            old.status = "expired"
+            old.error = "Video expired: free-mode retention keeps the five newest completed clips."
+        db.add(job)
+        await db.commit()
+        await db.refresh(job)
+        return _gpu_job_json(job)
+
+
+@router.get("/gpu/jobs")
+async def list_gpu_jobs(request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can view GPU jobs")
+    async with SessionLocal() as db:
+        rows = list((await db.scalars(select(FreeGpuJob).order_by(FreeGpuJob.created_at.desc()).limit(20))).all())
+        return {"jobs": [_gpu_job_json(job) for job in rows]}
+
+
+@router.get("/gpu/jobs/{job_id}")
+async def get_gpu_job(job_id: str, request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can view GPU jobs")
+    async with SessionLocal() as db:
+        job = await db.get(FreeGpuJob, job_id)
+        if not job:
+            raise HTTPException(404, "GPU job not found")
+        return _gpu_job_json(job)
+
+
+@router.get("/gpu/jobs/{job_id}/video")
+async def get_gpu_job_video(job_id: str, request: Request):
+    if not _owner_for_worker_token(request):
+        raise HTTPException(403, "Only the CreatorOS owner can download GPU results")
+    async with SessionLocal() as db:
+        job = await db.get(FreeGpuJob, job_id)
+        if not job or job.status != "completed" or not job.result_data:
+            raise HTTPException(404, "Completed video not found")
+        video = bytes(job.result_data)
+    return StreamingResponse(BytesIO(video), media_type="video/mp4",
+        headers={"Content-Disposition": f'attachment; filename="creatoros-{job_id}.mp4"'})
+
+
+@router.post("/gpu/worker/claim")
+async def claim_gpu_job(request: Request):
+    worker_id = await _check_gpu_worker(request)
+    async with SessionLocal() as db:
+        stale_before = _utcnow() - timedelta(hours=12)
+        await db.execute(update(FreeGpuJob).where(
+            FreeGpuJob.status == "running", FreeGpuJob.updated_at < stale_before
+        ).values(status="queued", worker_id=None, error="Requeued after expired worker session"))
+        job = await db.scalar(select(FreeGpuJob).where(FreeGpuJob.status == "queued")
+            .order_by(FreeGpuJob.created_at).with_for_update(skip_locked=True).limit(1))
+        if not job:
+            await db.commit()
+            return {"job": None, "message": "No queued jobs"}
+        job.status, job.worker_id, job.error = "running", worker_id, None
+        job.updated_at = _utcnow()
+        await db.commit()
+        return {"job": {"id": job.id, "prompt": job.prompt, "seconds": job.seconds,
+            "width": 832, "height": 480, "frames": 49, "fps": 24, "steps": 12,
+            "model": "Wan2.2-TI2V-5B"}}
+
+
+@router.post("/gpu/worker/jobs/{job_id}/complete")
+async def complete_gpu_job(job_id: str, request: Request):
+    worker_id = await _check_gpu_worker(request)
+    if request.headers.get("content-type", "").split(";")[0].lower() != "video/mp4":
+        raise HTTPException(415, "Worker must upload an MP4 video")
+    video = await request.body()
+    if not video or len(video) > 35 * 1024 * 1024:
+        raise HTTPException(413, "Video must be between 1 byte and 35 MB")
+    async with SessionLocal() as db:
+        job = await db.get(FreeGpuJob, job_id)
+        if not job or job.status != "running" or job.worker_id != worker_id:
+            raise HTTPException(409, "Job is not owned by this worker")
+        job.result_data, job.status, job.error = video, "completed", None
+        job.updated_at = _utcnow()
+        await db.commit()
+    return {"id": job_id, "status": "completed", "bytes": len(video)}
+
+
+@router.post("/gpu/worker/jobs/{job_id}/fail")
+async def fail_gpu_job(job_id: str, payload: dict, request: Request):
+    worker_id = await _check_gpu_worker(request)
+    async with SessionLocal() as db:
+        job = await db.get(FreeGpuJob, job_id)
+        if not job or job.status != "running" or job.worker_id != worker_id:
+            raise HTTPException(409, "Job is not owned by this worker")
+        job.status, job.error = "failed", str(payload.get("error", "Worker failed"))[:2000]
+        job.updated_at = _utcnow()
+        await db.commit()
+    return {"id": job_id, "status": "failed"}

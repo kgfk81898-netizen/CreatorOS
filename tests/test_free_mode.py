@@ -69,3 +69,24 @@ async def test_creative_assistant_does_not_fall_back_to_cloud_or_mock(monkeypatc
         response = await client.post("/ai/creative-assistant", json={"message": "Help me develop a film idea"})
     assert response.status_code == 503
     assert "غير متصل" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_gpu_worker_rejects_missing_bearer_token():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/free-tools/gpu/worker/claim")
+    assert response.status_code == 401
+    assert "token" in response.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_gpu_worker_token_cannot_be_issued_without_owner_session():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/free-tools/gpu/worker-token", json={})
+    assert response.status_code in {401, 403}
+
+
+def test_kaggle_gpu_worker_script_has_valid_python_syntax():
+    from pathlib import Path
+    worker = Path(__file__).resolve().parents[1] / "workers" / "kaggle_gpu_worker.py"
+    compile(worker.read_text(encoding="utf-8"), str(worker), "exec")

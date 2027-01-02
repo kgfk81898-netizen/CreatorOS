@@ -199,6 +199,25 @@
         <div class="section-head"><div><h2>فحص ComfyUI وOllama</h2><p>يتم الفحص من خادم CreatorOS وليس من هاتفك مباشرة.</p></div><button class="secondary" type="button" id="localCheck">فحص الاتصال</button></div>
         <div id="localStatus" class="integration-grid"><div class="empty">لم يتم فحص الخدمات بعد.</div></div>
         <div class="notice">اتصال ComfyUI لا يعني أن الفيديو جاهز. يجب تثبيت نموذج فيديو متوافق وnodes وسير عمل صحيح. خادم Render المجاني لا يوفر GPU للفيديو الثقيل؛ يلزم خادم GPU تملكه أو جهازك الخاص.</div>
+        <div class="section-head"><div><h2>GPU مجاني عبر Kaggle</h2><p>أرسل مهمة إلى قائمة الانتظار ثم شغّل دفتر Kaggle عند رغبتك في توليد الفيديو.</p></div></div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="gpuPrompt">وصف اللقطة السينمائية</label>
+            <textarea id="gpuPrompt" maxlength="1200" placeholder="مثال: لقطة سينمائية لشارع أوتاوا ليلاً بعد المطر، انعكاسات أضواء المدينة، حركة كاميرا بطيئة..."></textarea>
+            <button class="primary" type="button" id="gpuSubmit">إضافة إلى قائمة توليد الفيديو</button>
+            <div class="message" id="gpuStatus" role="status" aria-live="polite"></div>
+          </div>
+          <div class="field">
+            <label>ربط عامل Kaggle بحساب CreatorOS</label>
+            <p class="panel-sub">أنشئ رمزاً خاصاً للعامل مرة واحدة، ثم انسخه إلى Kaggle Secrets باسم CREATOROS_GPU_WORKER_TOKEN. الرمز لا يظهر مجدداً بعد إغلاق هذه الرسالة.</p>
+            <button class="secondary" type="button" id="gpuTokenCreate">إنشاء / تدوير رمز Kaggle</button>
+            <textarea id="gpuTokenValue" readonly hidden aria-label="Kaggle worker token"></textarea>
+            <div class="message" id="gpuTokenStatus" role="status" aria-live="polite"></div>
+            <a href="https://www.kaggle.com/code" target="_blank" rel="noopener">فتح Kaggle Notebooks</a>
+          </div>
+        </div>
+        <div class="section-head"><div><h2>مهام الفيديو</h2><p>تُحفظ النتائج في قاعدة بيانات CreatorOS وتُتاح للتنزيل من هنا.</p></div><button class="secondary" type="button" id="gpuRefresh">تحديث المهام</button></div>
+        <div id="gpuJobs" class="integration-grid"><div class="empty">لا توجد مهام محمّلة.</div></div>
       </div>
       <div class="section-head"><div><h2>الخدمات المتاحة</h2><p id="integrationSummary">جارٍ تحميل الخدمات…</p></div><button class="secondary" id="refreshIntegrations">تحديث</button></div>
       <div id="integrationList" class="integration-grid"></div>
