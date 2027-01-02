@@ -9,14 +9,19 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 import creatoros.main as main_module
+from creatoros.config import settings
 from creatoros.free_tools_router import router as free_tools_router
 
 main_app = main_module.app
+
+# Disable the remote LiteLLM gateway in this free-only process. The shared runner
+# will then select local Ollama when configured, or report that no real model is ready.
+settings.litellm_base_url = ""
+settings.litellm_api_key = ""
 app = FastAPI(lifespan=main_app.router.lifespan_context)
 
 BLOCKED_PREFIXES = (
     "/mcp/",
-    "/ai/",
     "/research/",
     "/integrations/meshy/",
     "/integrations/fal/",
@@ -45,6 +50,8 @@ async def enforce_free_only_mode(request: Request, call_next):
                 "detail": "Paid cloud-model, research, provider and unrestricted MCP routes are disabled.",
             },
         )
+    if path.startswith("/ai/") and path != "/ai/creative-assistant":
+        return JSONResponse(status_code=403, content={"error": "Cloud AI endpoints are disabled in free-only mode."})
     if path.startswith("/projects/") and path.endswith(BLOCKED_SHOT_SUFFIXES):
         return JSONResponse(
             status_code=403,
