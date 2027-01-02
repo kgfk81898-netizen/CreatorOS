@@ -303,7 +303,7 @@ function renderShot(shot){
   const meta=document.createElement('div');meta.className='shot-meta';meta.textContent=shot.duration_seconds+' sec · '+shot.status;
   const desc=document.createElement('p');desc.textContent=shot.description;card.append(title,meta,desc);
   const mediaPath='/projects/'+encodeURIComponent(state.activeProject)+'/shots/'+encodeURIComponent(shot.id)+'/media';
-  if(shot.provider_name==='luma_ray_3_2'&&shot.asset_url&&String(shot.asset_url).startsWith('file://')){
+  if(shot.asset_url&&String(shot.asset_url).startsWith('file://')){
     const video=document.createElement('video');video.controls=true;video.preload='metadata';video.style.cssText='display:block;width:100%;max-height:360px;background:#080b10;border-radius:10px;margin:12px 0';card.append(video);
     fetchArchivedMediaBlob(mediaPath).then(url=>{video.src=url}).catch(error=>{const note=document.createElement('p');note.className='shot-meta';note.textContent='تعذرت معاينة الفيديو: '+error.message;card.append(note)});
     const link=document.createElement('a');link.href='#';link.textContent='تنزيل ملف MP4';link.style.display='inline-block';link.addEventListener('click',async event=>{event.preventDefault();try{const url=await fetchArchivedMediaBlob(mediaPath);const download=document.createElement('a');download.href=url;download.download='creatoros-shot-'+shot.number+'.mp4';download.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(error){document.getElementById('detailMessage').textContent='تعذر تنزيل MP4: '+error.message}});card.append(link);
