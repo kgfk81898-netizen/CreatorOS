@@ -42,3 +42,8 @@ def test_luma_generation_id_must_be_a_uuid():
     assert _validated_generation_id("D290F1EE-6C54-4B01-90E6-D701748F0851") == "d290f1ee-6c54-4b01-90e6-d701748f0851"
     with pytest.raises(ValueError, match="valid UUID"):
         _validated_generation_id("https://attacker.example/path")
+
+
+def test_ray32_accepts_supported_five_and_ten_second_durations():
+    assert build_ray32_payload("A cinematic scene", 5)["video"]["duration"] == "5s"
+    assert build_ray32_payload("A cinematic scene", 10)["video"]["duration"] == "10s"
