@@ -820,7 +820,7 @@ async def generate_shot(project_id: str, shot_id: str):
         if location:
             world_context = f"Location {location.name}: {location.visual_description}. Lighting: {location.lighting_rules}. Geography: {location.geography_rules}"
         prop_context = "\\n".join(f"Prop {p.name}: {p.description}. Continuity: {p.continuity_rules}" for p in props)
-        prompt = "\\n".join(part for part in [
+        prompt = "\n".join(part for part in [
             shot.visual_prompt or shot.description,
             ("Camera: " + shot.camera) if shot.camera else "",
             ("Continuity: " + shot.continuity_notes) if shot.continuity_notes else "",
