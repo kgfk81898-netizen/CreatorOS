@@ -59,5 +59,16 @@ byId("localCheck")?.addEventListener("click", async () => {
       const state=document.createElement("small"); state.textContent=service.connected?"متصل — HTTP "+service.http_status:service.message;
       item.append(title,state); target.append(item);
     }
+    const capability = await freeApi("/free-tools/comfyui/capabilities");
+    const details=document.createElement("div"); details.className="item";
+    const detailTitle=document.createElement("b"); detailTitle.textContent="نماذج الفيديو المكتشفة";
+    const detailText=document.createElement("small");
+    detailText.textContent=capability.connected
+      ? (capability.detected_video_model_families.length ? capability.detected_video_model_families.join("، ") : "لم يُكتشف نموذج Wan أو LTX أو Hunyuan أو SVD ضمن قوائم النماذج")
+      : "ComfyUI غير متصل أو غير مضبوط";
+    details.append(detailTitle,detailText); target.append(details);
+    if (capability.connected) {
+      const warning=document.createElement("small"); warning.textContent=capability.warning; target.append(warning);
+    }
   } catch(error) { target.textContent="تعذر الفحص: "+error.message; }
 });
