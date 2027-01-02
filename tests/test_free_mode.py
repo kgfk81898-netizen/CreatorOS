@@ -113,3 +113,12 @@ def test_free_ai_provider_status_never_exposes_credentials(monkeypatch):
     groq = next(item for item in providers if item["id"] == "groq")
     assert groq["configured"] is True
     assert "test-secret-value" not in str(providers)
+
+
+def test_nvidia_provider_is_optional_and_never_exposes_credentials(monkeypatch):
+    from creatoros.free_ai import provider_status
+    monkeypatch.setenv("CREATOROS_NVIDIA_API_KEY", "nvidia-secret-test")
+    providers = provider_status()
+    nvidia = next(item for item in providers if item["id"] == "nvidia")
+    assert nvidia["configured"] is True
+    assert "nvidia-secret-test" not in str(providers)
