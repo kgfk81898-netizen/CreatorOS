@@ -56,3 +56,28 @@ def test_browser_session_login_and_logout(monkeypatch):
     assert client.get('/agents').status_code == 200
     assert client.delete('/auth/session').status_code == 200
     assert client.get('/agents').status_code == 401
+
+
+def test_account_registration_and_login(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "public_signup_enabled", True)
+    monkeypatch.setattr(settings, "api_key", "test-secret-key-that-is-long-enough-123456")
+    client = TestClient(app, base_url="https://testserver")
+    registered = client.post("/auth/register", json={"email": "film@example.com", "password": "correct-horse-battery-staple"})
+    assert registered.status_code == 201
+    assert registered.json()["user"]["email"] == "film@example.com"
+    assert "httponly" in registered.headers["set-cookie"].lower()
+    assert client.get("/projects").status_code == 200
+    client.delete("/auth/session")
+    assert client.get("/projects").status_code == 401
+    logged_in = client.post("/auth/login", json={"email": "film@example.com", "password": "correct-horse-battery-staple"})
+    assert logged_in.status_code == 200
+    assert client.get("/projects").status_code == 200
+
+
+def test_public_registration_is_closed_by_default(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "public_signup_enabled", False)
+    client = TestClient(app, base_url="https://testserver")
+    response = client.post("/auth/register", json={"email": "closed@example.com", "password": "correct-horse-battery-staple"})
+    assert response.status_code == 403
