@@ -59,3 +59,13 @@ async def test_local_diagnostics_are_exposed():
     assert status.status_code == 200
     assert capabilities.status_code == 200
     assert capabilities.json()["connected"] is False
+
+
+@pytest.mark.asyncio
+async def test_creative_assistant_does_not_fall_back_to_cloud_or_mock(monkeypatch):
+    from creatoros.config import settings
+    monkeypatch.setattr(settings, "ollama_base_url", "")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/ai/creative-assistant", json={"message": "Help me develop a film idea"})
+    assert response.status_code == 503
+    assert "غير متصل" in response.json()["detail"]
